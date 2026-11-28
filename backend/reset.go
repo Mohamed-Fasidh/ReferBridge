@@ -65,6 +65,9 @@ func sendMail(email, subject, content string) error {
 	if os.Getenv("EMAIL_PROVIDER") == "resend" {
 		return sendResendEmail(http.DefaultClient, "https://api.resend.com/emails", os.Getenv("RESEND_API_KEY"), from, email, subject, content)
 	}
+	if os.Getenv("EMAIL_PROVIDER") == "brevo" {
+		return sendBrevoEmail(http.DefaultClient, "https://api.brevo.com/v3/smtp/email", os.Getenv("BREVO_API_KEY"), from, email, subject, content)
+	}
 	if provider := os.Getenv("EMAIL_PROVIDER"); provider != "" && provider != "smtp" {
 		return fmt.Errorf("unsupported email provider")
 	}
