@@ -734,3 +734,5 @@ Go commands, full-stack journeys, database migration compatibility, backup/resto
 
 - The final referral insertion check now uses the advancing database clock after acquiring user locks, rather than the transaction start time. Added a basic expired-listing rejection case. It has not run, and it does not test a listing expiring during a lock wait; Go and isolated PostgreSQL remain unavailable.
 - Extended the isolated expiry case to check that an already-saved expired listing remains labeled and removable, while another account cannot newly save it. This case has not run.
+
+- Password policy update: new passwords require 12–128 Unicode characters, including an ASCII uppercase letter, lowercase letter, digit and ASCII special character. Existing-password sign-in remains compatible. Frontend tests (27), production frontend build, Go policy test and isolated notification/account test passed. Live deployment, browser interaction and full account-flow integration remain unverified for this update.

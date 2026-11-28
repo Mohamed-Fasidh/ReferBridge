@@ -99,8 +99,8 @@ def main():
     check_frontend_status('/assets/missing-test-file.js', 404)
     email = 'test-' + uuid.uuid4().hex + '@example.invalid'
     # Exercise code-point lengths that differ from UTF-8 byte lengths.
-    password = 'é' * 12
-    new_password = '😀' * 128
+    password = 'Aa1!' + 'é' * 8
+    new_password = 'Aa1!' + '😀' * 124
     request(API, '/api/register', 'POST', {'email': email})
     request(API, '/api/login', 'POST', {'email': email, 'password': password}, expected=401)
     text = message_for(email, 'Verify your ReferBridge email')
@@ -281,7 +281,7 @@ def main():
     assert new_password not in reset_alert and match.group(1) not in reset_alert
     token3 = request(API, '/api/login', 'POST', {'email': email, 'password': new_password})['token']
     token4 = request(API, '/api/login', 'POST', {'email': email, 'password': new_password})['token']
-    changed_password = '新' * 12
+    changed_password = 'Aa1!' + '新' * 8
     request(API, '/api/password/change', 'POST', {'current_password': 'Incorrect-Test-Password-1!', 'password': changed_password, 'confirm_password': changed_password}, token=token3, expected=400)
     request(API, '/api/password/change', 'POST', {'current_password': new_password, 'password': changed_password, 'confirm_password': changed_password}, token=token3)
     request(API, '/api/sessions', token=token3, expected=401)

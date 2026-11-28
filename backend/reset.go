@@ -201,7 +201,7 @@ func resetPassword(w http.ResponseWriter, r *http.Request) {
 	b := body(w, r)
 	t, p := b["token"], b["password"]
 	if len(t) != 64 || !validNewPassword(p) || p != b["confirm_password"] {
-		fail(w, 400, "Enter matching passwords of 12–128 characters and a valid reset link")
+		fail(w, 400, "Enter a valid reset link and matching passwords of 12–128 characters including an uppercase letter, a lowercase letter, a number and a special character")
 		return
 	}
 	salt := random()

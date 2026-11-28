@@ -13,7 +13,7 @@ func changePassword(w http.ResponseWriter, r *http.Request, u int64) {
 	b := body(w, r)
 	current, next := b["current_password"], b["password"]
 	if !validLoginPassword(current) || !validNewPassword(next) || next != b["confirm_password"] {
-		fail(w, 400, "Enter your current password and matching new passwords of 12-128 characters")
+		fail(w, 400, "Enter your current password and matching new passwords of 12–128 characters including an uppercase letter, a lowercase letter, a number and a special character")
 		return
 	}
 	allowed, err := consumeAuthRate(r.Context(), db, "password-change", strconv.FormatInt(u, 10), 10, 900)

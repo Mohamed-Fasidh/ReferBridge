@@ -163,7 +163,7 @@ func verifyRegistration(w http.ResponseWriter, r *http.Request) {
 	email, ok := validEmail(b["email"])
 	code, password := b["code"], b["password"]
 	if !ok || len(code) != 6 || strings.Trim(code, "0123456789") != "" || !validNewPassword(password) || password != b["confirm_password"] {
-		fail(w, 400, "Enter a valid code and matching passwords of 12–128 characters")
+		fail(w, 400, "Enter a valid code and matching passwords of 12–128 characters including an uppercase letter, a lowercase letter, a number and a special character")
 		return
 	}
 	key, err := queueKey()

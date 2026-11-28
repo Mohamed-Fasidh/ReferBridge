@@ -160,7 +160,7 @@ func TestNotificationOwnershipAndPreferences(t *testing.T) {
 	if _, err = db.ExecContext(ctx, `INSERT INTO registration_codes(email,code_mac,expires_at,requested_at,attempts) VALUES('locked@example.invalid','unused',now()+interval '5 minutes',now(),2147483647)`); err != nil {
 		t.Fatal(err)
 	}
-	call("POST", "/api/verification/confirm", `{"email":"locked@example.invalid","code":"123456","password":"example-password-123","confirm_password":"example-password-123"}`, "", 400)
+	call("POST", "/api/verification/confirm", `{"email":"locked@example.invalid","code":"123456","password":"Example-password-123!","confirm_password":"Example-password-123!"}`, "", 400)
 	var attempts int64
 	if err = db.QueryRowContext(ctx, "SELECT attempts FROM registration_codes WHERE email='locked@example.invalid'").Scan(&attempts); err != nil || attempts != 2147483647 {
 		t.Fatalf("locked attempts changed: %d, %v", attempts, err)
@@ -171,8 +171,8 @@ func TestNotificationOwnershipAndPreferences(t *testing.T) {
 	if _, err = db.ExecContext(ctx, `INSERT INTO registration_codes(email,code_mac,expires_at,requested_at,attempts) VALUES($1,$2,now()+interval '5 minutes',now(),0)`, codeEmail, codeMAC); err != nil {
 		t.Fatal(err)
 	}
-	badCode := `{"email":"attempts@example.invalid","code":"000000","password":"example-password-123","confirm_password":"example-password-123"}`
-	goodCode := `{"email":"attempts@example.invalid","code":"123456","password":"example-password-123","confirm_password":"example-password-123"}`
+	badCode := `{"email":"attempts@example.invalid","code":"000000","password":"Example-password-123!","confirm_password":"Example-password-123!"}`
+	goodCode := `{"email":"attempts@example.invalid","code":"123456","password":"Example-password-123!","confirm_password":"Example-password-123!"}`
 	for i := 0; i < 5; i++ {
 		call("POST", "/api/verification/confirm", badCode, "", 400)
 	}
@@ -189,7 +189,7 @@ func TestNotificationOwnershipAndPreferences(t *testing.T) {
 	if _, err = db.ExecContext(ctx, `INSERT INTO registration_codes(email,code_mac,expires_at,requested_at) VALUES($1,$2,now()-interval '1 second',now())`, expiredEmail, expiredMAC); err != nil {
 		t.Fatal(err)
 	}
-	call("POST", "/api/verification/confirm", `{"email":"expired@example.invalid","code":"123456","password":"example-password-123","confirm_password":"example-password-123"}`, "", 400)
+	call("POST", "/api/verification/confirm", `{"email":"expired@example.invalid","code":"123456","password":"Example-password-123!","confirm_password":"Example-password-123!"}`, "", 400)
 	if err = db.QueryRowContext(ctx, "SELECT count(*) FROM users WHERE email=$1", expiredEmail).Scan(&verifiedCount); err != nil || verifiedCount != 0 {
 		t.Fatalf("expired code created account: %d, %v", verifiedCount, err)
 	}
@@ -202,7 +202,7 @@ func TestNotificationOwnershipAndPreferences(t *testing.T) {
 	if _, err = db.ExecContext(ctx, `ALTER TABLE email_queue ADD CONSTRAINT test_reject_welcome CHECK(kind<>'welcome')`); err != nil {
 		t.Fatal(err)
 	}
-	rollbackBody := `{"email":"rollback@example.invalid","code":"123456","password":"example-password-123","confirm_password":"example-password-123"}`
+	rollbackBody := `{"email":"rollback@example.invalid","code":"123456","password":"Example-password-123!","confirm_password":"Example-password-123!"}`
 	call("POST", "/api/verification/confirm", rollbackBody, "", 503)
 	var preservedCode, rolledBackUser int
 	if err = db.QueryRowContext(ctx, "SELECT count(*) FROM registration_codes WHERE email=$1", rollbackEmail).Scan(&preservedCode); err != nil || preservedCode != 1 {
@@ -215,7 +215,7 @@ func TestNotificationOwnershipAndPreferences(t *testing.T) {
 		t.Fatal(err)
 	}
 	call("POST", "/api/verification/confirm", rollbackBody, "", 200)
-	call("POST", "/api/login", `{"email":"rollback@example.invalid","password":"example-password-123"}`, "", 200)
+	call("POST", "/api/login", `{"email":"rollback@example.invalid","password":"Example-password-123!"}`, "", 200)
 	var expiryWithinRange bool
 	if err = db.QueryRowContext(ctx, `SELECT expires>clock_timestamp()+interval '23 hours 59 minutes' AND expires<=clock_timestamp()+interval '24 hours' FROM sessions s JOIN users u ON u.id=s.user_id WHERE u.email=$1`, rollbackEmail).Scan(&expiryWithinRange); err != nil || !expiryWithinRange {
 		t.Fatalf("unexpected session expiry: %v", err)
@@ -224,7 +224,7 @@ func TestNotificationOwnershipAndPreferences(t *testing.T) {
 	if err = db.QueryRowContext(ctx, "SELECT count(*) FROM email_queue WHERE kind='login_alert' AND recipient=$1 AND status='pending'", rollbackEmail).Scan(&loginAlertCount); err != nil || loginAlertCount != 1 {
 		t.Fatalf("login alert queue count: %d, %v", loginAlertCount, err)
 	}
-	call("POST", "/api/login", `{"email":"rollback@example.invalid","password":"example-password-123"}`, "", 200)
+	call("POST", "/api/login", `{"email":"rollback@example.invalid","password":"Example-password-123!"}`, "", 200)
 	if err = db.QueryRowContext(ctx, "SELECT count(*) FROM email_queue WHERE kind='login_alert' AND recipient=$1 AND status='pending'", rollbackEmail).Scan(&loginAlertCount); err != nil || loginAlertCount != 1 {
 		t.Fatalf("login alert flood suppression failed: %d, %v", loginAlertCount, err)
 	}
@@ -238,7 +238,7 @@ func TestNotificationOwnershipAndPreferences(t *testing.T) {
 	if _, err = db.ExecContext(ctx, `ALTER TABLE email_queue ADD CONSTRAINT test_reject_login_alert CHECK(kind<>'login_alert') NOT VALID`); err != nil {
 		t.Fatal(err)
 	}
-	call("POST", "/api/login", `{"email":"rollback@example.invalid","password":"example-password-123"}`, "", 503)
+	call("POST", "/api/login", `{"email":"rollback@example.invalid","password":"Example-password-123!"}`, "", 503)
 	if err = db.QueryRowContext(ctx, "SELECT count(*) FROM sessions s JOIN users u ON u.id=s.user_id WHERE u.email=$1", rollbackEmail).Scan(&sessionsAfter); err != nil || sessionsAfter != sessionsBefore {
 		t.Fatalf("failed login alert left a session: %d before, %d after, %v", sessionsBefore, sessionsAfter, err)
 	}
@@ -278,7 +278,7 @@ func TestNotificationOwnershipAndPreferences(t *testing.T) {
 	if _, err = db.ExecContext(ctx, `INSERT INTO registration_codes(email,code_mac,expires_at,requested_at) VALUES($1,$2,now()+interval '5 minutes',now())`, welcomeEmail, welcomeMAC); err != nil {
 		t.Fatal(err)
 	}
-	welcomeBody := `{"email":"welcome@example.invalid","code":"123456","password":"example-password-123","confirm_password":"example-password-123"}`
+	welcomeBody := `{"email":"welcome@example.invalid","code":"123456","password":"Example-password-123!","confirm_password":"Example-password-123!"}`
 	call("POST", "/api/verification/confirm", welcomeBody, "", 200)
 	call("POST", "/api/verification/confirm", welcomeBody, "", 400)
 	var welcomeCount int
@@ -688,8 +688,8 @@ func TestNotificationOwnershipAndPreferences(t *testing.T) {
 	if _, err = db.ExecContext(ctx, "INSERT INTO password_resets(user_id,token_hash,expires,requested_at) VALUES($1,$2,now()+interval '1 hour',now())", requester, tokenDigest("synthetic-reset")); err != nil {
 		t.Fatal(err)
 	}
-	passwordBody := `{"current_password":"current-password-123","password":"new-password-456","confirm_password":"new-password-456"}`
-	call("POST", "/api/password/change", `{"current_password":"wrong-password-123","password":"new-password-456","confirm_password":"new-password-456"}`, "requester-token", 400)
+	passwordBody := `{"current_password":"current-password-123","password":"New-password-456!","confirm_password":"New-password-456!"}`
+	call("POST", "/api/password/change", `{"current_password":"wrong-password-123","password":"New-password-456!","confirm_password":"New-password-456!"}`, "requester-token", 400)
 	call("POST", "/api/password/change", passwordBody, "requester-token", 200)
 	call("GET", "/api/admin/email-queue-stats", "", "other-token", 403)
 	if _, err = db.ExecContext(ctx, "UPDATE users SET role='admin' WHERE id=$1", owner); err != nil {
