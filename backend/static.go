@@ -25,7 +25,7 @@ func applicationHandler(api http.Handler, staticDir string) http.Handler {
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		if r.URL.Path == "/" || r.URL.Path == "/reset-password" || r.URL.Path == "/reset-password/" {
+		if r.URL.Path == "/" || r.URL.Path == "/reset-password" || r.URL.Path == "/reset-password/" || r.URL.Path == "/privacy" || r.URL.Path == "/privacy/" {
 			http.ServeFile(w, r, filepath.Join(staticDir, "index.html"))
 			return
 		}

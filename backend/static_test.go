@@ -18,7 +18,7 @@ func TestApplicationHandlerRoutesAndHeaders(t *testing.T) {
 	for _, tc := range []struct {
 		path string
 		want int
-	}{{"/", 200}, {"/reset-password", 200}, {"/api/health", 418}, {"/unknown", 404}, {"/assets/missing.js", 404}} {
+	}{{"/", 200}, {"/reset-password", 200}, {"/privacy", 200}, {"/privacy/", 200}, {"/api/health", 418}, {"/unknown", 404}, {"/assets/missing.js", 404}} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, tc.path, nil))
 		if w.Code != tc.want {
