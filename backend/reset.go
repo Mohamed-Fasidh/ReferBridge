@@ -62,6 +62,12 @@ func sendMail(email, subject, content string) error {
 	if e != nil || a.Address != from || strings.ContainsAny(from, "\r\n") {
 		return fmt.Errorf("invalid SMTP_FROM")
 	}
+	if os.Getenv("EMAIL_PROVIDER") == "resend" {
+		return sendResendEmail(http.DefaultClient, "https://api.resend.com/emails", os.Getenv("RESEND_API_KEY"), from, email, subject, content)
+	}
+	if provider := os.Getenv("EMAIL_PROVIDER"); provider != "" && provider != "smtp" {
+		return fmt.Errorf("unsupported email provider")
+	}
 	conn, e := net.DialTimeout("tcp", net.JoinHostPort(host, port), 5*time.Second)
 	if e != nil {
 		return e

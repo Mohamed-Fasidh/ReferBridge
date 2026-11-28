@@ -321,7 +321,24 @@ func main() {
 	s := &http.Server{Addr: ":" + port, Handler: applicationHandler(routes(), os.Getenv("STATIC_DIR")), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if e = serveUntilShutdown(ctx, s, 20*time.Second); e != nil {
+	var workerDone chan struct{}
+	if os.Getenv("INLINE_EMAIL_WORKER") == "true" {
+		if _, e = queueKey(); e != nil {
+			log.Fatal("Invalid email queue key")
+		}
+		workerDone = make(chan struct{})
+		go func() { defer close(workerDone); runEmailWorker(ctx) }()
+	}
+	e = serveUntilShutdown(ctx, s, 20*time.Second)
+	stop()
+	if workerDone != nil {
+		select {
+		case <-workerDone:
+		case <-time.After(15 * time.Second):
+			log.Print("Email worker shutdown timed out")
+		}
+	}
+	if e != nil {
 		log.Print("HTTP server stopped with an error: ", e)
 		os.Exit(1)
 	}
