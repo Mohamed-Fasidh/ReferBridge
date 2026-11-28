@@ -1,0 +1,60 @@
+services:
+  db:
+    image: postgres:16-alpine
+    ports:
+      - '127.0.0.1:15432:5432'
+    environment:
+      POSTGRES_USER: referbridge_test
+      POSTGRES_PASSWORD: isolated_test_only
+      POSTGRES_DB: referbridge_test
+    volumes:
+      - test_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U referbridge_test -d referbridge_test']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  mailpit:
+    image: axllent/mailpit:v1.27
+    ports:
+      - '127.0.0.1:18025:8025'
+  backend:
+    build: ./backend
+    environment:
+      ENABLE_JOB_ALERT_SCANNER: ${ENABLE_JOB_ALERT_SCANNER:-false}
+      DATABASE_URL: postgres://referbridge_test:isolated_test_only@db:5432/referbridge_test?sslmode=disable
+      EMAIL_QUEUE_KEY: ${EMAIL_QUEUE_KEY:?Set an isolated random test key}
+      SMTP_HOST: mailpit
+      SMTP_PORT: '1025'
+      SMTP_FROM: test@referbridge.test
+      SMTP_ALLOW_LOCAL_PLAINTEXT: 'true'
+      PUBLIC_URL: http://localhost:15173
+      GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
+      GOOGLE_OAUTH_CLIENT_SECRET: ${GOOGLE_OAUTH_CLIENT_SECRET:-}
+      GOOGLE_OAUTH_REDIRECT_URL: ${GOOGLE_OAUTH_REDIRECT_URL:-}
+    depends_on:
+      db:
+        condition: service_healthy
+  email-worker:
+    build: ./backend
+    environment:
+      ROLE: email-worker
+      ENABLE_JOB_ALERT_SCANNER: ${ENABLE_JOB_ALERT_SCANNER:-false}
+      DATABASE_URL: postgres://referbridge_test:isolated_test_only@db:5432/referbridge_test?sslmode=disable
+      EMAIL_QUEUE_KEY: ${EMAIL_QUEUE_KEY:?Set an isolated random test key}
+      SMTP_HOST: mailpit
+      SMTP_PORT: '1025'
+      SMTP_FROM: test@referbridge.test
+      SMTP_ALLOW_LOCAL_PLAINTEXT: 'true'
+      PUBLIC_URL: http://localhost:15173
+    depends_on:
+      db:
+        condition: service_healthy
+  frontend:
+    build: ./frontend
+    ports:
+      - '127.0.0.1:15173:80'
+    depends_on:
+      - backend
+volumes:
+  test_pgdata:

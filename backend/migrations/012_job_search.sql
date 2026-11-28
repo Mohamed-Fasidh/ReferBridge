@@ -1,0 +1,16 @@
+ALTER TABLE jobs ADD COLUMN workplace_type text CHECK(workplace_type IN ('remote','hybrid','onsite'));
+ALTER TABLE jobs ADD COLUMN employment_type text CHECK(employment_type IN ('full_time','part_time','contract','internship','temporary'));
+ALTER TABLE jobs ADD COLUMN experience_level text CHECK(experience_level IN ('entry','mid','senior','lead'));
+ALTER TABLE jobs ADD COLUMN salary_min bigint CHECK(salary_min>=0);
+ALTER TABLE jobs ADD COLUMN salary_max bigint CHECK(salary_max>=0);
+ALTER TABLE jobs ADD COLUMN salary_currency text CHECK(salary_currency ~ '^[A-Z]{3}$');
+ALTER TABLE jobs ADD COLUMN salary_period text CHECK(salary_period IN ('hour','month','year'));
+ALTER TABLE jobs ADD COLUMN skills text[] NOT NULL DEFAULT '{}';
+ALTER TABLE jobs ADD COLUMN posted_at timestamptz;
+ALTER TABLE jobs ALTER COLUMN posted_at SET DEFAULT now();
+ALTER TABLE jobs ADD CONSTRAINT jobs_salary_bounds CHECK(salary_min IS NULL OR salary_max IS NULL OR salary_min<=salary_max);
+ALTER TABLE jobs ADD CONSTRAINT jobs_salary_units CHECK((salary_min IS NULL AND salary_max IS NULL) OR (salary_currency IS NOT NULL AND salary_period IS NOT NULL));
+CREATE INDEX jobs_search_text_idx ON jobs USING gin(to_tsvector('english',coalesce(title,'') || ' ' || coalesce(company,'') || ' ' || coalesce(description,'')));
+CREATE INDEX jobs_skills_idx ON jobs USING gin(skills);
+CREATE INDEX jobs_filter_date_idx ON jobs(workplace_type,employment_type,experience_level,posted_at DESC);
+CREATE INDEX jobs_salary_idx ON jobs(salary_currency,salary_period,salary_min,salary_max);

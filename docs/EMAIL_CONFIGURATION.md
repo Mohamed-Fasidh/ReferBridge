@@ -1,0 +1,7 @@
+# Email configuration (work in progress)
+
+Local Compose uses Mailpit only for development and isolated tests. API and email-worker need the same stable, random 32-byte base64 `EMAIL_QUEUE_KEY`, supplied through an untracked environment file or secret manager. The worker also needs `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, `PUBLIC_URL` and, when required, `SMTP_USER` and `SMTP_PASSWORD`. `SMTP_ALLOW_LOCAL_PLAINTEXT=true` is accepted only for the local `mailpit` host without an SMTP user. Other hosts require STARTTLS; implicit TLS port 465 is not implemented. Never put real credentials or queue keys in source control.
+
+Verification, password-reset and opt-in interview-reminder messages use the persistent email queue. The worker encrypts queued payloads, retries failures with backoff, and dead-letters after its configured retry count in source. Delivery is at least once, and an email already in transit cannot be recalled after a schedule change or preference update. The interview reminder email preference defaults off. Queue delivery and opt-out behavior have not been tested against Mailpit or production SMTP in this environment.
+
+Use the isolated test setup in `TESTING.md` and a verified sender plus authorized production SMTP configuration for actual deployment acceptance. Do not treat configuration or a mock as proof of delivery. Sender verification, provider delivery, key rotation, operational monitoring, queue retention, and production acceptance remain outstanding.

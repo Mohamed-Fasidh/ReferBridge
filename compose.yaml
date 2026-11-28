@@ -1,0 +1,58 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: referbridge
+      POSTGRES_PASSWORD: local_demo_only
+      POSTGRES_DB: referbridge
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U referbridge']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  mailpit:
+    image: axllent/mailpit:v1.27
+    ports: ["127.0.0.1:8025:8025"]
+  backend:
+    build: ./backend
+    environment:
+      EMAIL_QUEUE_KEY: ${EMAIL_QUEUE_KEY:-}
+      OTP_EXPIRY_SECONDS: ${OTP_EXPIRY_SECONDS:-600}
+      OTP_COOLDOWN_SECONDS: ${OTP_COOLDOWN_SECONDS:-60}
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_FROM: ${SMTP_FROM:-recovery@referbridge.test}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_ALLOW_LOCAL_PLAINTEXT: ${SMTP_ALLOW_LOCAL_PLAINTEXT:-true}
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:5173}
+      GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
+      GOOGLE_OAUTH_CLIENT_SECRET: ${GOOGLE_OAUTH_CLIENT_SECRET:-}
+      GOOGLE_OAUTH_REDIRECT_URL: ${GOOGLE_OAUTH_REDIRECT_URL:-}
+      DATABASE_URL: postgres://referbridge:local_demo_only@db:5432/referbridge?sslmode=disable
+    depends_on:
+      db:
+        condition: service_healthy
+  email-worker:
+    build: ./backend
+    environment:
+      ROLE: email-worker
+      EMAIL_QUEUE_KEY: ${EMAIL_QUEUE_KEY:-}
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_FROM: ${SMTP_FROM:-recovery@referbridge.test}
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:5173}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_ALLOW_LOCAL_PLAINTEXT: ${SMTP_ALLOW_LOCAL_PLAINTEXT:-true}
+      DATABASE_URL: postgres://referbridge:local_demo_only@db:5432/referbridge?sslmode=disable
+    depends_on:
+      db:
+        condition: service_healthy
+  frontend:
+    build: ./frontend
+    ports: ['127.0.0.1:5173:80']
+    depends_on: [backend]
+volumes:
+  pgdata:

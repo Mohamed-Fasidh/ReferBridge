@@ -1,0 +1,3 @@
+﻿# Gap analysis
+
+The baseline implements a narrow prototype subset: basic job posting and searching, job-linked applications, referral requests, participant messaging, profiles, reports and a basic administrative boolean review. Each requires expanded validation and verification before being considered complete. Authentication lacks verified email, MFA and many account security requirements. Most other requested product, infrastructure, security, observability and test capabilities are absent. See SOURCE_AUDIT.md and the preliminary specification inventory in the parent working directory; the latter is not yet the required evidence-based matrix.
