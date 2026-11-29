@@ -1,0 +1,14 @@
+{
+  "uid": "referbridge-local",
+  "title": "ReferBridge operational overview",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": {"from": "now-1h", "to": "now"},
+  "panels": [
+    {"id": 1, "type": "stat", "title": "Database queue query available", "gridPos": {"x": 0, "y": 0, "w": 6, "h": 6}, "datasource": {"type": "prometheus", "uid": "referbridge-prometheus"}, "targets": [{"expr": "referbridge_database_up", "refId": "A"}]},
+    {"id": 2, "type": "timeseries", "title": "Email queue records by status", "description": "Dead records can include cancelled work; sent does not prove delivery.", "gridPos": {"x": 6, "y": 0, "w": 18, "h": 8}, "datasource": {"type": "prometheus", "uid": "referbridge-prometheus"}, "targets": [{"expr": "referbridge_email_queue_messages", "legendFormat": "{{status}}", "refId": "A"}]},
+    {"id": 3, "type": "timeseries", "title": "Open database pool connections", "gridPos": {"x": 0, "y": 8, "w": 12, "h": 8}, "datasource": {"type": "prometheus", "uid": "referbridge-prometheus"}, "targets": [{"expr": "referbridge_database_connections", "refId": "A"}]},
+    {"id": 4, "type": "timeseries", "title": "API process goroutines", "gridPos": {"x": 12, "y": 8, "w": 12, "h": 8}, "datasource": {"type": "prometheus", "uid": "referbridge-prometheus"}, "targets": [{"expr": "referbridge_goroutines", "refId": "A"}]}
+  ]
+}

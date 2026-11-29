@@ -331,6 +331,8 @@ func runEmailWorker(ctx context.Context) {
 				current, err = currentLoginAlert(checkCtx, db, recipient, id, attempts, payload)
 			case "job_alert":
 				current, alertName, alertCount, err = currentJobAlertEmail(checkCtx, db, recipient, id, attempts, payload)
+			case "referral_event":
+				current, err = currentReferralEmail(checkCtx, db, recipient, id, attempts, payload)
 			default:
 				err = errors.New("unsupported email kind")
 			}
@@ -363,6 +365,8 @@ func runEmailWorker(ctx context.Context) {
 					err = sendLoginAlert(recipient)
 				} else if kind == "job_alert" {
 					err = sendJobAlert(recipient, alertName, alertCount)
+				} else if kind == "referral_event" {
+					err = sendReferralEvent(recipient, payload)
 				} else {
 					err = sendPasswordAlert(recipient, payload)
 				}

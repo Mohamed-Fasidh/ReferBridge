@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -20,6 +21,29 @@ import (
 var totpEncoding = base32.StdEncoding.WithPadding(base32.NoPadding)
 
 func mfaSetupAvailable() bool { return os.Getenv("ENABLE_TOTP_MFA") == "true" }
+
+func allowMFASettingsAttempt(w http.ResponseWriter, r *http.Request, userID int64, scope string) bool {
+	allowed, err := consumeAuthRate(r.Context(), db, scope, strconv.FormatInt(userID, 10), 10, 900)
+	if err != nil {
+		fail(w, 503, "MFA update unavailable")
+		return false
+	}
+	if !allowed {
+		w.Header().Set("Retry-After", "900")
+		fail(w, 429, "Too many attempts; try again later")
+		return false
+	}
+	return true
+}
+
+// Call only after acquiring the account row lock. A session may have been
+// revoked or expired while this request waited for that lock.
+func mfaSettingsSessionActive(tx *sql.Tx, r *http.Request, userID int64) (bool, error) {
+	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	var active bool
+	err := tx.QueryRowContext(r.Context(), "SELECT EXISTS(SELECT 1 FROM sessions WHERE token=$1 AND user_id=$2 AND expires>clock_timestamp())", tokenDigest(token), userID).Scan(&active)
+	return active, err
+}
 
 func newTOTPSecret() (string, error) {
 	b := make([]byte, 20)
@@ -84,6 +108,9 @@ func beginMFASetup(w http.ResponseWriter, r *http.Request, u int64) {
 		fail(w, 503, "MFA setup is unavailable")
 		return
 	}
+	if !allowMFASettingsAttempt(w, r, u, "mfa-settings-setup") {
+		return
+	}
 	key, err := queueKey()
 	if err != nil {
 		fail(w, 503, "MFA setup unavailable")
@@ -106,9 +133,22 @@ func beginMFASetup(w http.ResponseWriter, r *http.Request, u int64) {
 	}
 	defer tx.Rollback()
 	var email string
-	err = tx.QueryRowContext(r.Context(), "SELECT email FROM users WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", u).Scan(&email)
+	err = tx.QueryRowContext(r.Context(), "SELECT email FROM users WHERE id=$1 AND email_verified_at IS NOT NULL AND suspended_at IS NULL AND deleted_at IS NULL FOR UPDATE", u).Scan(&email)
+	if err == sql.ErrNoRows {
+		fail(w, 401, "Sign in required")
+		return
+	}
 	if err != nil {
 		fail(w, 503, "MFA setup unavailable")
+		return
+	}
+	active, err := mfaSettingsSessionActive(tx, r, u)
+	if err != nil {
+		fail(w, 503, "MFA setup unavailable")
+		return
+	}
+	if !active {
+		fail(w, 401, "Sign in required")
 		return
 	}
 	var enabled bool
@@ -134,6 +174,9 @@ func confirmMFASetup(w http.ResponseWriter, r *http.Request, u int64) {
 		fail(w, 503, "MFA setup is unavailable")
 		return
 	}
+	if !allowMFASettingsAttempt(w, r, u, "mfa-settings-confirm") {
+		return
+	}
 	code := body(w, r)["code"]
 	key, err := queueKey()
 	if err != nil {
@@ -146,6 +189,25 @@ func confirmMFASetup(w http.ResponseWriter, r *http.Request, u int64) {
 		return
 	}
 	defer tx.Rollback()
+	var activeAccount bool
+	err = tx.QueryRowContext(r.Context(), "SELECT true FROM users WHERE id=$1 AND email_verified_at IS NOT NULL AND suspended_at IS NULL AND deleted_at IS NULL FOR UPDATE", u).Scan(&activeAccount)
+	if err == sql.ErrNoRows {
+		fail(w, 401, "Sign in required")
+		return
+	}
+	if err != nil {
+		fail(w, 503, "MFA confirmation unavailable")
+		return
+	}
+	active, err := mfaSettingsSessionActive(tx, r, u)
+	if err != nil {
+		fail(w, 503, "MFA confirmation unavailable")
+		return
+	}
+	if !active {
+		fail(w, 401, "Sign in required")
+		return
+	}
 	var encrypted []byte
 	var enabled bool
 	var last int64
@@ -170,6 +232,16 @@ func confirmMFASetup(w http.ResponseWriter, r *http.Request, u int64) {
 	counter, ok := validTOTP(secret, code, time.Now(), last)
 	if !ok {
 		fail(w, 400, "Invalid authenticator code")
+		return
+	}
+	// Old recovery codes may remain from an earlier version that disabled MFA
+	// without removing them. Never let those codes survive a new setup.
+	if _, err = tx.ExecContext(r.Context(), "DELETE FROM mfa_recovery_codes WHERE user_id=$1", u); err != nil {
+		fail(w, 503, "MFA confirmation unavailable")
+		return
+	}
+	if _, err = tx.ExecContext(r.Context(), "DELETE FROM mfa_login_challenges WHERE user_id=$1", u); err != nil {
+		fail(w, 503, "MFA confirmation unavailable")
 		return
 	}
 	codes := make([]string, 10)
@@ -252,7 +324,28 @@ func completeMFALogin(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback()
 	var u int64
 	var remember bool
-	err = tx.QueryRowContext(r.Context(), "SELECT c.user_id,c.remember FROM mfa_login_challenges c JOIN users u ON u.id=c.user_id WHERE c.token_hash=$1 AND c.expires_at>clock_timestamp() AND u.email_verified_at IS NOT NULL AND u.suspended_at IS NULL AND u.deleted_at IS NULL FOR UPDATE", tokenDigest(challenge)).Scan(&u, &remember)
+	// Determine the owner without locking, then lock the account before the
+	// challenge. Security changes use the same account-first lock order.
+	err = tx.QueryRowContext(r.Context(), "SELECT user_id FROM mfa_login_challenges WHERE token_hash=$1 AND expires_at>clock_timestamp()", tokenDigest(challenge)).Scan(&u)
+	if err == sql.ErrNoRows {
+		fail(w, 401, "MFA sign-in expired")
+		return
+	}
+	if err != nil {
+		fail(w, 503, "MFA sign-in temporarily unavailable")
+		return
+	}
+	var active bool
+	err = tx.QueryRowContext(r.Context(), "SELECT email_verified_at IS NOT NULL AND suspended_at IS NULL AND deleted_at IS NULL FROM users WHERE id=$1 FOR UPDATE", u).Scan(&active)
+	if err == sql.ErrNoRows || (err == nil && !active) {
+		fail(w, 401, "MFA sign-in expired")
+		return
+	}
+	if err != nil {
+		fail(w, 503, "MFA sign-in temporarily unavailable")
+		return
+	}
+	err = tx.QueryRowContext(r.Context(), "SELECT remember FROM mfa_login_challenges WHERE token_hash=$1 AND user_id=$2 AND expires_at>clock_timestamp() FOR UPDATE", tokenDigest(challenge), u).Scan(&remember)
 	if err == sql.ErrNoRows {
 		fail(w, 401, "MFA sign-in expired")
 		return
@@ -293,6 +386,9 @@ func disableMFA(w http.ResponseWriter, r *http.Request, u int64) {
 		fail(w, 400, "Enter your password and authenticator or recovery code")
 		return
 	}
+	if !allowMFASettingsAttempt(w, r, u, "mfa-settings-disable") {
+		return
+	}
 	tx, err := db.BeginTx(r.Context(), nil)
 	if err != nil {
 		fail(w, 503, "MFA update unavailable")
@@ -300,9 +396,22 @@ func disableMFA(w http.ResponseWriter, r *http.Request, u int64) {
 	}
 	defer tx.Rollback()
 	var stored string
-	err = tx.QueryRowContext(r.Context(), "SELECT password FROM users WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", u).Scan(&stored)
+	err = tx.QueryRowContext(r.Context(), "SELECT password FROM users WHERE id=$1 AND email_verified_at IS NOT NULL AND suspended_at IS NULL AND deleted_at IS NULL FOR UPDATE", u).Scan(&stored)
+	if err == sql.ErrNoRows {
+		fail(w, 401, "Sign in required")
+		return
+	}
 	if err != nil {
 		fail(w, 503, "MFA update unavailable")
+		return
+	}
+	active, err := mfaSettingsSessionActive(tx, r, u)
+	if err != nil {
+		fail(w, 503, "MFA update unavailable")
+		return
+	}
+	if !active {
+		fail(w, 401, "Sign in required")
 		return
 	}
 	parts := strings.Split(stored, ":")
@@ -319,7 +428,13 @@ func disableMFA(w http.ResponseWriter, r *http.Request, u int64) {
 		fail(w, 400, "Invalid authenticator code")
 		return
 	}
-	if _, err = tx.ExecContext(r.Context(), "DELETE FROM user_mfa WHERE user_id=$1", u); err == nil {
+	if _, err = tx.ExecContext(r.Context(), "DELETE FROM mfa_recovery_codes WHERE user_id=$1", u); err == nil {
+		_, err = tx.ExecContext(r.Context(), "DELETE FROM mfa_login_challenges WHERE user_id=$1", u)
+	}
+	if err == nil {
+		_, err = tx.ExecContext(r.Context(), "DELETE FROM user_mfa WHERE user_id=$1", u)
+	}
+	if err == nil {
 		err = recordSecurityEvent(r.Context(), tx, u, "mfa_disabled", r)
 	}
 	if err != nil || tx.Commit() != nil {

@@ -75,3 +75,5 @@ if ($LASTEXITCODE -ne 0) { throw 'Backend build failed.' }
 ```
 
 These tests create uniquely named schemas and retain them; repeated runs consume space in the disposable database. The URL safety checks in the tests restrict host and database name but cannot establish that a database is safe to modify. The race detector also requires a supported Go platform and C compiler. A successful command that skips database tests is not evidence of migration, authorization, worker or concurrency behavior. Run the full-stack Mailpit test and browser/accessibility checks separately; the Go suite does not substitute for them. None of these commands has passed in the current environment.
+
+2026-11-29 browser acceptance update: opt-in browser_fixture_test.go with browser_oauth_mfa_smoke.cjs and browser_account_export_smoke.cjs passed against synthetic loopback-only fixtures. The MFA test starts after a synthetic OAuth completion and does not contact Google. The export test validates selected categories and isolation; it is not proof of comprehensive export. Earlier notes are historical and may describe prior test status.

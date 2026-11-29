@@ -1,0 +1,22 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const {chromium}=require(process.env.REFERBRIDGE_PLAYWRIGHT_CORE);
+const base=process.env.REFERBRIDGE_BROWSER_URL,stop=process.env.REFERBRIDGE_BROWSER_STOP_FILE;
+if(!/^http:\/\/127\.0\.0\.1:\d+$/.test(base||''))throw new Error('Synthetic loopback browser URL required');
+if(!/^D:\\Download\\ReferBridge_Upgrade_20261127_083839\\tools\\browser-test\\stop-[a-z0-9-]+$/i.test(stop||''))throw new Error('Synthetic stop file required');
+(async()=>{let browser;try{
+ browser=await chromium.launch({headless:true,executablePath:'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',args:['--disable-breakpad','--disable-crash-reporter']});
+ const context=await browser.newContext({acceptDownloads:true}),page=await context.newPage();
+ await page.goto(base,{waitUntil:'domcontentloaded'});await page.getByRole('button',{name:'Sign in',exact:true}).first().click();
+ const dialog=page.getByRole('dialog',{name:'Welcome back'});
+ await dialog.getByLabel('Email address').fill('browser-owner@example.invalid');await dialog.getByLabel('Password',{exact:true}).fill('Browser-Test-123!');await dialog.getByRole('button',{name:'Sign in',exact:true}).click();
+ await page.getByRole('button',{name:'Sign out',exact:true}).waitFor({timeout:15000});await page.getByRole('button',{name:'Profile',exact:true}).click();
+ const section=page.locator('section').filter({has:page.getByRole('heading',{name:'Résumé',exact:true})});await section.waitFor({timeout:15000});
+ const bytes=Buffer.from('%PDF-1.7\nsynthetic browser resume\n%%EOF\n');
+ await section.getByLabel('Choose résumé').setInputFiles({name:'sample.pdf',mimeType:'application/pdf',buffer:bytes});await section.getByRole('button',{name:'Upload résumé'}).click();
+ await page.getByText('Résumé uploaded.',{exact:true}).waitFor({timeout:15000});
+ const [download]=await Promise.all([page.waitForEvent('download',{timeout:15000}),section.getByRole('button',{name:'Download résumé'}).click()]);
+ assert.equal(download.suggestedFilename(),'resume.pdf');const stream=await download.createReadStream();const parts=[];for await(const chunk of stream)parts.push(chunk);assert.deepEqual(Buffer.concat(parts),bytes);
+ page.once('dialog',d=>d.accept());await section.getByRole('button',{name:'Delete résumé'}).click();await page.getByText('Résumé deleted.',{exact:true}).waitFor({timeout:15000});
+ console.log('PASS: synthetic browser resume upload, download and delete');
+ }finally{if(browser)await browser.close();fs.writeFileSync(stop,'stop','utf8')}})().catch(error=>{console.error(error.message);process.exitCode=1});

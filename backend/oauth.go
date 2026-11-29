@@ -179,8 +179,12 @@ func googleCallback(w http.ResponseWriter, r *http.Request) {
 	var encrypted, encryptedNonce []byte
 	var linked sql.NullInt64
 	err := db.QueryRowContext(r.Context(), "SELECT encrypted_verifier,encrypted_nonce,link_user_id FROM oauth_authorizations WHERE state_hash=$1 AND expires_at>clock_timestamp() AND used_at IS NULL", tokenDigest(state)).Scan(&encrypted, &encryptedNonce, &linked)
-	if err != nil {
+	if err == sql.ErrNoRows {
 		fail(w, 400, "Google sign-in expired")
+		return
+	}
+	if err != nil {
+		fail(w, 503, "Google sign-in unavailable")
 		return
 	}
 	key, err := queueKey()
@@ -303,9 +307,13 @@ func completeGoogleOAuth(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback()
 	var userID int64
 	var linked sql.NullInt64
-	err = tx.QueryRowContext(r.Context(), "SELECT result_user_id,link_user_id FROM oauth_authorizations WHERE state_hash=$1 AND used_at IS NOT NULL AND completed_at IS NULL AND expires_at>clock_timestamp() FOR UPDATE", tokenDigest(state)).Scan(&userID, &linked)
-	if err != nil {
+	err = tx.QueryRowContext(r.Context(), "SELECT result_user_id FROM oauth_authorizations WHERE state_hash=$1 AND used_at IS NOT NULL AND completed_at IS NULL AND expires_at>clock_timestamp()", tokenDigest(state)).Scan(&userID)
+	if err == sql.ErrNoRows {
 		fail(w, 400, "Google sign-in expired")
+		return
+	}
+	if err != nil {
+		fail(w, 503, "Google sign-in completion unavailable")
 		return
 	}
 	// Recheck the account under lock at session issuance. A suspension or
@@ -322,9 +330,29 @@ func completeGoogleOAuth(w http.ResponseWriter, r *http.Request) {
 		fail(w, 503, "Google sign-in completion unavailable")
 		return
 	}
-	// Until an OAuth-specific MFA challenge is implemented, fail closed.
+	// Match account-management lock order and recheck the authorization after
+	// acquiring the account lock: deletion or another completion may have won.
+	err = tx.QueryRowContext(r.Context(), "SELECT link_user_id FROM oauth_authorizations WHERE state_hash=$1 AND result_user_id=$2 AND used_at IS NOT NULL AND completed_at IS NULL AND expires_at>clock_timestamp() FOR UPDATE", tokenDigest(state), userID).Scan(&linked)
+	if err == sql.ErrNoRows {
+		fail(w, 400, "Google sign-in expired")
+		return
+	}
+	if err != nil {
+		fail(w, 503, "Google sign-in completion unavailable")
+		return
+	}
 	if mfaEnabled {
-		fail(w, 403, "Use password and MFA to sign in")
+		// Consume the OAuth completion and create a one-use MFA challenge in the
+		// same transaction. No session exists until the challenge is verified.
+		challenge := random()
+		if _, err = tx.ExecContext(r.Context(), `INSERT INTO mfa_login_challenges(token_hash,user_id,remember,expires_at) VALUES($1,$2,false,clock_timestamp()+interval '5 minutes')`, tokenDigest(challenge), userID); err == nil {
+			_, err = tx.ExecContext(r.Context(), `UPDATE oauth_authorizations SET completed_at=clock_timestamp() WHERE state_hash=$1`, tokenDigest(state))
+		}
+		if err != nil || tx.Commit() != nil {
+			fail(w, 503, "Google sign-in completion unavailable")
+			return
+		}
+		reply(w, 200, map[string]any{"mfa_required": true, "challenge": challenge})
 		return
 	}
 	token := random()

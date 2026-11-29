@@ -6,6 +6,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -13,6 +15,46 @@ import (
 	"testing"
 	"time"
 )
+
+type exportDeadlineRecorder struct {
+	*httptest.ResponseRecorder
+	deadline time.Time
+}
+
+func (r *exportDeadlineRecorder) SetWriteDeadline(deadline time.Time) error {
+	r.deadline = deadline
+	return nil
+}
+
+type delayedExportWriter struct {
+	http.ResponseWriter
+	delayed bool
+}
+
+type blockedExportWriter struct {
+	*httptest.ResponseRecorder
+	started chan<- struct{}
+	release <-chan struct{}
+	waited  bool
+}
+
+func (r *blockedExportWriter) Write(p []byte) (int, error) {
+	if !r.waited {
+		r.waited = true
+		r.started <- struct{}{}
+		<-r.release
+	}
+	return r.ResponseRecorder.Write(p)
+}
+
+func (r *delayedExportWriter) Unwrap() http.ResponseWriter { return r.ResponseWriter }
+func (r *delayedExportWriter) Write(p []byte) (int, error) {
+	if !r.delayed {
+		r.delayed = true
+		time.Sleep(1200 * time.Millisecond)
+	}
+	return r.ResponseWriter.Write(p)
+}
 
 func TestNotificationOwnershipAndPreferences(t *testing.T) {
 	t.Setenv("EMAIL_QUEUE_KEY", base64.StdEncoding.EncodeToString(make([]byte, 32)))
@@ -29,7 +71,9 @@ func TestNotificationOwnershipAndPreferences(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer base.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	// Migrations and all subsequent database assertions share this deadline.
+	// Allow time for slower isolated Docker databases without unbounded waits.
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	schema := "rb_notifications_test_" + random()[:16]
 	if _, err = base.ExecContext(ctx, "CREATE SCHEMA "+schema); err != nil {
@@ -67,6 +111,9 @@ func TestNotificationOwnershipAndPreferences(t *testing.T) {
 	if err = db.QueryRowContext(ctx, "INSERT INTO jobs(owner_id,title,company,location,description) VALUES($1,'Test','Test','Remote','Test') RETURNING id", owner).Scan(&jobID); err != nil {
 		t.Fatal(err)
 	}
+	if _, err = db.ExecContext(ctx, `UPDATE jobs SET workplace_type='remote',employment_type='full_time',experience_level='senior',salary_min=100,salary_max=200,salary_currency='USD',salary_period='year',skills=ARRAY['Go','SQL'] WHERE id=$1`, jobID); err != nil {
+		t.Fatal(err)
+	}
 	call := func(method, path, body, token string, want int) *httptest.ResponseRecorder {
 		t.Helper()
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -77,6 +124,253 @@ func TestNotificationOwnershipAndPreferences(t *testing.T) {
 			t.Fatalf("%s %s: got %d, want %d", method, path, w.Code, want)
 		}
 		return w
+	}
+	t.Setenv("METRICS_TOKEN", strings.Repeat("m", 32))
+	call("GET", "/api/metrics", "", "owner-token", 401)
+	metricPage := call("GET", "/api/metrics", "", strings.Repeat("m", 32), 200)
+	if !strings.Contains(metricPage.Body.String(), "referbridge_database_up 1") || !strings.Contains(metricPage.Body.String(), "referbridge_email_queue_messages") || strings.Contains(metricPage.Body.String(), "owner@example.invalid") || strings.Contains(metricPage.Body.String(), strings.Repeat("m", 32)) || metricPage.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("metrics exposed sensitive data or omitted expected aggregates")
+	}
+	call("GET", "/api/account/export", "", "", 401)
+	var exportApplicationID int64
+	if err = db.QueryRowContext(ctx, `INSERT INTO applications(user_id,title_snapshot,company_snapshot,status) VALUES($1,'Export sample','Sample','applied') RETURNING id`, owner).Scan(&exportApplicationID); err != nil {
+		t.Fatal(err)
+	}
+	var exportInterviewID int64
+	if err = db.QueryRowContext(ctx, `INSERT INTO interviews(application_id,title,starts_at,time_zone) VALUES($1,'Export interview',now()+interval '7 days','UTC') RETURNING id`, exportApplicationID).Scan(&exportInterviewID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.ExecContext(ctx, `UPDATE applications SET reminder_at=now()+interval '2 days',board_position=42 WHERE id=$1`, exportApplicationID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.ExecContext(ctx, `INSERT INTO notification_preferences(user_id,message_in_app) VALUES($1,false) ON CONFLICT(user_id) DO UPDATE SET message_in_app=false`, owner); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.ExecContext(ctx, `INSERT INTO saved_job_searches(user_id,name,filters,alert_frequency,alert_next_at) VALUES($1,'Export search','{"q":"engineer"}'::jsonb,'daily',now()+interval '1 day')`, owner); err != nil {
+		t.Fatal(err)
+	}
+	exportPeer := insertUser("export-peer@example.invalid", "export-peer-token")
+	var exportPeerJob, exportReferral, ownReport, peerReport, ownReview, peerReview int64
+	if err = db.QueryRowContext(ctx, `INSERT INTO jobs(owner_id,title,company,location,description) VALUES($1,'Export peer job','Synthetic','Remote','Synthetic') RETURNING id`, exportPeer).Scan(&exportPeerJob); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.QueryRowContext(ctx, `INSERT INTO referrals(user_id,job_id,message) VALUES($1,$2,'Owner export referral') RETURNING id`, owner, exportPeerJob).Scan(&exportReferral); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.QueryRowContext(ctx, `INSERT INTO reports(user_id,job_id,reason) VALUES($1,$2,'Owner export report') RETURNING id`, owner, exportPeerJob).Scan(&ownReport); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.QueryRowContext(ctx, `INSERT INTO reports(user_id,job_id,reason) VALUES($1,$2,'Peer private report') RETURNING id`, exportPeer, jobID).Scan(&peerReport); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.QueryRowContext(ctx, `INSERT INTO job_verification_requests(job_id,requester_id,evidence,review_note) VALUES($1,$2,'Owner export evidence','Private reviewer note') RETURNING id`, jobID, owner).Scan(&ownReview); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.QueryRowContext(ctx, `INSERT INTO job_verification_requests(job_id,requester_id,evidence) VALUES($1,$2,'Peer private evidence') RETURNING id`, exportPeerJob, exportPeer).Scan(&peerReview); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.ExecContext(ctx, `INSERT INTO professional_connections(requester_id,recipient_id) VALUES($1,$2)`, owner, exportPeer); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.ExecContext(ctx, `INSERT INTO user_blocks(blocker_id,blocked_id) VALUES($1,$2)`, owner, exportPeer); err != nil {
+		t.Fatal(err)
+	}
+	ownerExport := call("GET", "/api/account/export", "", "owner-token", 200)
+	var extraExport struct {
+		Reports []struct {
+			Reason string `json:"reason"`
+		} `json:"submitted_reports"`
+		Reviews []struct {
+			Evidence string `json:"evidence"`
+		} `json:"submitted_verification_requests"`
+		Referrals []struct {
+			ReferralID int64 `json:"referral_id"`
+		} `json:"outgoing_referral_history"`
+	}
+	if err = json.Unmarshal(ownerExport.Body.Bytes(), &extraExport); err != nil || len(extraExport.Reports) != 1 || extraExport.Reports[0].Reason != "Owner export report" || len(extraExport.Reviews) != 1 || extraExport.Reviews[0].Evidence != "Owner export evidence" || len(extraExport.Referrals) != 1 || extraExport.Referrals[0].ReferralID != exportReferral || strings.Contains(ownerExport.Body.String(), "Peer private report") || strings.Contains(ownerExport.Body.String(), "Peer private evidence") || strings.Contains(ownerExport.Body.String(), "Private reviewer note") {
+		t.Fatalf("additional account export ownership failed: %v", err)
+	}
+	deadlineProbe := &exportDeadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+	exportAccountData(deadlineProbe, httptest.NewRequest("GET", "/api/account/export", nil), owner)
+	if deadlineProbe.Code != 200 || !json.Valid(deadlineProbe.Body.Bytes()) || time.Until(deadlineProbe.deadline) < time.Minute || time.Until(deadlineProbe.deadline) > 2*time.Minute {
+		t.Fatal("export write deadline not applied")
+	}
+	slowServer := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		exportAccountData(&delayedExportWriter{ResponseWriter: w}, r, owner)
+	}))
+	slowServer.Config.WriteTimeout = time.Second
+	slowServer.Start()
+	defer slowServer.Close()
+	slowResponse, err := slowServer.Client().Get(slowServer.URL)
+	if err != nil {
+		t.Fatalf("slow export connection failed: %v", err)
+	}
+	slowBody, err := io.ReadAll(slowResponse.Body)
+	slowResponse.Body.Close()
+	if err != nil || slowResponse.StatusCode != 200 || !json.Valid(slowBody) {
+		t.Fatalf("slow export did not complete: %v", err)
+	}
+	started, release := make(chan struct{}, 2), make(chan struct{})
+	done := make(chan *httptest.ResponseRecorder, 2)
+	for i := 0; i < 2; i++ {
+		go func() {
+			rec := httptest.NewRecorder()
+			exportAccountData(&blockedExportWriter{ResponseRecorder: rec, started: started, release: release}, httptest.NewRequest("GET", "/api/account/export", nil), owner)
+			done <- rec
+		}()
+	}
+	for i := 0; i < 2; i++ {
+		select {
+		case <-started:
+		case <-time.After(10 * time.Second):
+			close(release)
+			t.Fatal("export did not reach blocked write")
+		}
+	}
+	busy := httptest.NewRecorder()
+	exportAccountData(busy, httptest.NewRequest("GET", "/api/account/export", nil), owner)
+	close(release)
+	for i := 0; i < 2; i++ {
+		select {
+		case completed := <-done:
+			if completed.Code != 200 || !json.Valid(completed.Body.Bytes()) {
+				t.Fatal("blocked export did not finish")
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("blocked export did not finish")
+		}
+	}
+	if busy.Code != http.StatusTooManyRequests {
+		t.Fatalf("third export returned %d", busy.Code)
+	}
+	recovered := httptest.NewRecorder()
+	exportAccountData(recovered, httptest.NewRequest("GET", "/api/account/export", nil), owner)
+	if recovered.Code != 200 || !json.Valid(recovered.Body.Bytes()) {
+		t.Fatal("export capacity not restored")
+	}
+	var exported struct {
+		History []struct {
+			ApplicationID int64  `json:"application_id"`
+			Status        string `json:"status"`
+		} `json:"application_status_history"`
+		Preferences []struct {
+			MessageInApp bool `json:"message_in_app"`
+		} `json:"notification_preferences"`
+		Interviews []struct {
+			InterviewID int64  `json:"interview_id"`
+			Event       string `json:"event"`
+		} `json:"interview_history"`
+		Applications []struct {
+			BoardPosition int        `json:"board_position"`
+			ReminderAt    *time.Time `json:"reminder_at"`
+		} `json:"applications"`
+		Jobs []struct {
+			Skills    []string `json:"skills"`
+			SalaryMin int      `json:"salary_min"`
+			Workplace string   `json:"workplace_type"`
+		} `json:"posted_jobs"`
+		Searches []struct {
+			Filters   map[string]string `json:"filters"`
+			Frequency string            `json:"alert_frequency"`
+		} `json:"saved_searches"`
+		Connections []struct {
+			Requester int64 `json:"requester_id"`
+			Recipient int64 `json:"recipient_id"`
+		} `json:"connections"`
+		Blocks []struct {
+			Blocked int64 `json:"blocked_id"`
+		} `json:"blocks"`
+	}
+	if err = json.Unmarshal(ownerExport.Body.Bytes(), &exported); err != nil || len(exported.History) != 1 || exported.History[0].ApplicationID != exportApplicationID || exported.History[0].Status != "applied" || len(exported.Preferences) != 1 || exported.Preferences[0].MessageInApp {
+		t.Fatalf("missing exported history or preferences: %v", err)
+	}
+	if len(exported.Interviews) != 1 || exported.Interviews[0].InterviewID != exportInterviewID || exported.Interviews[0].Event != "scheduled" || len(exported.Applications) != 1 || exported.Applications[0].BoardPosition != 42 || exported.Applications[0].ReminderAt == nil {
+		t.Fatal("missing interview history or application reminder")
+	}
+	if len(exported.Jobs) != 1 || len(exported.Jobs[0].Skills) != 2 || exported.Jobs[0].Skills[0] != "Go" || exported.Jobs[0].SalaryMin != 100 || exported.Jobs[0].Workplace != "remote" {
+		t.Fatal("missing structured job details")
+	}
+	if len(exported.Searches) != 1 || exported.Searches[0].Filters["q"] != "engineer" || exported.Searches[0].Frequency != "daily" {
+		t.Fatal("saved search filters or frequency missing")
+	}
+	if len(exported.Connections) != 1 || exported.Connections[0].Requester != owner || exported.Connections[0].Recipient != exportPeer || len(exported.Blocks) != 1 || exported.Blocks[0].Blocked != exportPeer {
+		t.Fatal("owner connection or block missing")
+	}
+	if strings.Contains(ownerExport.Body.String(), "export-peer@example.invalid") {
+		t.Fatal("peer private profile leaked into owner export")
+	}
+	peerExport := call("GET", "/api/account/export", "", "export-peer-token", 200)
+	var peerData struct {
+		Blocks []json.RawMessage `json:"blocks"`
+	}
+	if err = json.Unmarshal(peerExport.Body.Bytes(), &peerData); err != nil || len(peerData.Blocks) != 0 {
+		t.Fatal("another user's block leaked into peer export")
+	}
+	if !strings.Contains(ownerExport.Body.String(), "owner@example.invalid") || !strings.Contains(ownerExport.Body.String(), `"title":"Test"`) || strings.Contains(ownerExport.Body.String(), "requester@example.invalid") || strings.Contains(ownerExport.Body.String(), "owner-token") || strings.Contains(ownerExport.Body.String(), `"password"`) || ownerExport.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("account export ownership, secret exclusion, or cache policy is incorrect")
+	}
+	requesterExport := call("GET", "/api/account/export", "", "requester-token", 200)
+	var otherData struct {
+		History          []json.RawMessage `json:"application_status_history"`
+		InterviewHistory []json.RawMessage `json:"interview_history"`
+		Connections      []json.RawMessage `json:"connections"`
+		Blocks           []json.RawMessage `json:"blocks"`
+	}
+	if err = json.Unmarshal(requesterExport.Body.Bytes(), &otherData); err != nil || len(otherData.History) != 0 || len(otherData.InterviewHistory) != 0 || len(otherData.Connections) != 0 || len(otherData.Blocks) != 0 {
+		t.Fatalf("another user's history exported: %v", err)
+	}
+	if _, err = db.ExecContext(ctx, `UPDATE notification_preferences SET message_in_app=true WHERE user_id=$1`, owner); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(requesterExport.Body.String(), "requester@example.invalid") || strings.Contains(requesterExport.Body.String(), "owner@example.invalid") || strings.Contains(requesterExport.Body.String(), `"title":"Test"`) {
+		t.Fatal("account export leaked another user's information")
+	}
+	if _, err = db.ExecContext(ctx, `DELETE FROM reports WHERE id IN ($1,$2)`, ownReport, peerReport); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.ExecContext(ctx, `DELETE FROM job_verification_requests WHERE id IN ($1,$2)`, ownReview, peerReview); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.ExecContext(ctx, `DELETE FROM referrals WHERE id=$1`, exportReferral); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.ExecContext(ctx, `DELETE FROM jobs WHERE id=$1`, exportPeerJob); err != nil {
+		t.Fatal(err)
+	}
+	// Large sections must be complete rather than truncated at 1,000 rows.
+	if _, err = db.ExecContext(ctx, `INSERT INTO notifications(user_id,kind,title,body,dedupe_key) SELECT $1,'security','Export limit fixture','Synthetic', 'export-limit:' || n FROM generate_series(1,1001) n`, owner); err != nil {
+		t.Fatal(err)
+	}
+	largeExport := call("GET", "/api/account/export", "", "owner-token", 200)
+	var largeData struct {
+		Notifications []struct {
+			Title string `json:"title"`
+		} `json:"notifications"`
+	}
+	if err = json.Unmarshal(largeExport.Body.Bytes(), &largeData); err != nil {
+		t.Fatalf("invalid large export: %v", err)
+	}
+	var fixtureCount int
+	for _, n := range largeData.Notifications {
+		if n.Title == "Export limit fixture" {
+			fixtureCount++
+		}
+	}
+	if fixtureCount != 1001 {
+		t.Fatalf("large export lost records: got %d", fixtureCount)
+	}
+	if _, err = db.ExecContext(ctx, `DELETE FROM notifications WHERE user_id=$1 AND dedupe_key LIKE 'export-limit:%'`, owner); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.ExecContext(ctx, `ALTER TABLE interview_history RENAME TO interview_history_test_hidden`); err != nil {
+		t.Fatal(err)
+	}
+	incomplete := call("GET", "/api/account/export", "", "owner-token", 200)
+	if json.Valid(incomplete.Body.Bytes()) {
+		t.Fatal("failed export returned valid JSON")
+	}
+	if _, err = db.ExecContext(ctx, `ALTER TABLE interview_history_test_hidden RENAME TO interview_history`); err != nil {
+		t.Fatal(err)
 	}
 	savedPath := fmt.Sprintf("/api/saved-jobs/%d", jobID)
 	call("PUT", savedPath, "", "requester-token", 200)
@@ -376,7 +670,65 @@ func TestNotificationOwnershipAndPreferences(t *testing.T) {
 	}
 	call("PATCH", path+"/read", "", "owner-token", 200)
 	call("PATCH", "/api/notification-preferences", `{"message_in_app":"false"}`, "owner-token", 200)
+	var olderMessageID int64
+	if err = db.QueryRowContext(ctx, "INSERT INTO referral_messages(referral_id,sender_id,message) VALUES($1,$2,'older unseen message') RETURNING id", referralID, requester).Scan(&olderMessageID); err != nil {
+		t.Fatal(err)
+	}
 	call("POST", fmt.Sprintf("/api/messages/%d", referralID), `{"message":"private message"}`, "requester-token", 200)
+	if own := call("GET", "/api/account/export", "", "requester-token", 200); !strings.Contains(own.Body.String(), "private message") {
+		t.Fatal("own sent message missing from account export")
+	}
+	if otherExport := call("GET", "/api/account/export", "", "owner-token", 200); strings.Contains(otherExport.Body.String(), "private message") {
+		t.Fatal("another user's message leaked into account export")
+	}
+	var unreadCounts []struct {
+		ReferralID int64 `json:"referral_id"`
+		Count      int64 `json:"count"`
+	}
+	if err = json.Unmarshal(call("GET", "/api/messages/unread-counts", "", "owner-token", 200).Body.Bytes(), &unreadCounts); err != nil || len(unreadCounts) != 1 || unreadCounts[0].ReferralID != referralID || unreadCounts[0].Count != 2 {
+		t.Fatalf("recipient unread counts incorrect: %v", err)
+	}
+	for _, token := range []string{"requester-token", "other-token"} {
+		var counts []struct {
+			ReferralID int64 `json:"referral_id"`
+		}
+		if err = json.Unmarshal(call("GET", "/api/messages/unread-counts", "", token, 200).Body.Bytes(), &counts); err != nil || len(counts) != 0 {
+			t.Fatalf("unread counts exposed to sender or outsider: %v", err)
+		}
+	}
+	readPath := fmt.Sprintf("/api/messages/%d/read", referralID)
+	var readMessageID int64
+	if err = db.QueryRowContext(ctx, "SELECT id FROM referral_messages WHERE referral_id=$1 AND sender_id=$2 ORDER BY id DESC LIMIT 1", referralID, requester).Scan(&readMessageID); err != nil {
+		t.Fatal(err)
+	}
+	readBody := fmt.Sprintf(`{"message_ids":"%d"}`, readMessageID)
+	call("POST", readPath, `{"message_ids":"invalid"}`, "owner-token", 400)
+	call("POST", readPath, readBody, "other-token", 404)
+	call("POST", readPath, readBody, "requester-token", 404)
+	call("POST", readPath, fmt.Sprintf(`{"message_ids":"%d,9223372036854775807"}`, readMessageID), "owner-token", 404)
+	var readAt sql.NullTime
+	if err = db.QueryRowContext(ctx, "SELECT read_at FROM referral_messages WHERE id=$1", readMessageID).Scan(&readAt); err != nil || readAt.Valid {
+		t.Fatalf("invalid batch changed receipt: %v", err)
+	}
+	call("POST", readPath, readBody, "owner-token", 200)
+	call("POST", readPath, readBody, "owner-token", 200)
+	if err = db.QueryRowContext(ctx, "SELECT read_at FROM referral_messages WHERE id=$1", readMessageID).Scan(&readAt); err != nil || !readAt.Valid {
+		t.Fatalf("recipient read receipt missing: %v", err)
+	}
+	if err = db.QueryRowContext(ctx, "SELECT read_at FROM referral_messages WHERE id=$1", olderMessageID).Scan(&readAt); err != nil || readAt.Valid {
+		t.Fatalf("unlisted message was marked read: %v", err)
+	}
+	unreadCounts = nil
+	if err = json.Unmarshal(call("GET", "/api/messages/unread-counts", "", "owner-token", 200).Body.Bytes(), &unreadCounts); err != nil || len(unreadCounts) != 1 || unreadCounts[0].Count != 1 {
+		t.Fatalf("unread count did not decrease: %v", err)
+	}
+	var receiptPage []struct {
+		ID     int64      `json:"id"`
+		ReadAt *time.Time `json:"read_at"`
+	}
+	if err = json.Unmarshal(call("GET", fmt.Sprintf("/api/messages/%d", referralID), "", "requester-token", 200).Body.Bytes(), &receiptPage); err != nil || len(receiptPage) == 0 || receiptPage[len(receiptPage)-1].ID != readMessageID || receiptPage[len(receiptPage)-1].ReadAt == nil {
+		t.Fatalf("sender did not receive read receipt: %v", err)
+	}
 	var messages int
 	if err = db.QueryRowContext(ctx, "SELECT count(*) FROM notifications WHERE user_id=$1 AND kind='message'", owner).Scan(&messages); err != nil || messages != 0 {
 		t.Fatalf("disabled message notifications not respected: %v", err)
@@ -501,8 +853,13 @@ func TestNotificationOwnershipAndPreferences(t *testing.T) {
 	call("GET", msgPath, "", "requester-token", 404)
 	call("GET", msgPath, "", "owner-token", 404)
 	call("GET", msgPath, "", "other-token", 404)
+	unreadCounts = nil
+	if err = json.Unmarshal(call("GET", "/api/messages/unread-counts", "", "owner-token", 200).Body.Bytes(), &unreadCounts); err != nil || len(unreadCounts) != 0 {
+		t.Fatalf("blocked conversation present in unread counts: %v", err)
+	}
 	call("POST", msgPath, `{"message":"blocked"}`, "requester-token", 404)
 	call("POST", msgPath, `{"message":"blocked"}`, "owner-token", 404)
+	call("POST", readPath, readBody, "owner-token", 404)
 	call("GET", fmt.Sprintf("/api/referrals/%d/history", secondReferral), "", "requester-token", 404)
 	call("POST", fmt.Sprintf("/api/referrals/%d/withdraw", secondReferral), "", "requester-token", 404)
 	call("PATCH", fmt.Sprintf("/api/referrals/%d", secondReferral), `{"status":"declined"}`, "owner-token", 404)

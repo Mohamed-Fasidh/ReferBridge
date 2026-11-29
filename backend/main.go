@@ -219,6 +219,11 @@ func routes() *http.ServeMux {
 		}
 		reply(w, 200, map[string]string{"status": "ok"})
 	})
+	m.HandleFunc("GET /api/live-updates", protected(liveUpdateStream))
+	m.HandleFunc("GET /api/metrics", metrics)
+	m.HandleFunc("GET /api/live-updates/capability", protected(func(w http.ResponseWriter, r *http.Request, u int64) {
+		reply(w, 200, map[string]bool{"enabled": liveUpdates != nil})
+	}))
 	m.HandleFunc("POST /api/register", requestVerification)
 	m.HandleFunc("POST /api/verification/resend", requestVerification)
 	m.HandleFunc("POST /api/verification/confirm", verifyRegistration)
@@ -240,6 +245,12 @@ func routes() *http.ServeMux {
 	m.HandleFunc("POST /api/logout", protected(func(w http.ResponseWriter, r *http.Request, u int64) { revokeSession(w, r, u, "current") }))
 	m.HandleFunc("POST /api/password/change", protected(changePassword))
 	m.HandleFunc("DELETE /api/account", protected(deleteAccount))
+	m.HandleFunc("GET /api/account/export", protected(exportAccountData))
+	m.HandleFunc("PUT /api/account/resume", protected(uploadLocalResumeHTTP))
+	m.HandleFunc("GET /api/account/resume/capability", protected(localResumeCapability))
+	m.HandleFunc("GET /api/account/resume", protected(localResumeAccess))
+	m.HandleFunc("POST /api/account/resume/link", protected(localResumeAccess))
+	m.HandleFunc("DELETE /api/account/resume", protected(localResumeAccess))
 	m.HandleFunc("GET /api/mfa", protected(mfaStatus))
 	m.HandleFunc("POST /api/mfa/setup", protected(beginMFASetup))
 	m.HandleFunc("POST /api/mfa/confirm", protected(confirmMFASetup))
@@ -308,6 +319,19 @@ func main() {
 		runEmailWorker(ctx)
 		return
 	}
+	if os.Getenv("ROLE") == "resume-cleanup" {
+		store, err := configuredResumeStorage()
+		if err != nil {
+			log.Fatal("Résumé cleanup is not configured")
+		}
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		if err = ensureResumeStorageBinding(ctx, db, store); err != nil {
+			log.Fatal("Résumé storage location requires reconciliation")
+		}
+		runResumeCleanup(ctx, db, store.backend, store.store, time.Minute, func(error) { log.Print("Résumé cleanup failed; will retry") })
+		return
+	}
 	db.SetMaxOpenConns(20)
 	db.SetMaxIdleConns(5)
 	port := os.Getenv("PORT")
@@ -321,6 +345,14 @@ func main() {
 	s := &http.Server{Addr: ":" + port, Handler: applicationHandler(routes(), os.Getenv("STATIC_DIR")), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if os.Getenv("ENABLE_REALTIME") == "true" {
+		listener, err := startLiveUpdates(ctx, os.Getenv("DATABASE_URL"))
+		if err != nil {
+			log.Print("Live update listener unavailable; clients may use polling")
+		} else {
+			defer listener.Close()
+		}
+	}
 	var workerDone chan struct{}
 	if os.Getenv("INLINE_EMAIL_WORKER") == "true" {
 		if _, e = queueKey(); e != nil {

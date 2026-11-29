@@ -47,7 +47,7 @@ func notificationRoutes(m *http.ServeMux) {
 	}))
 	m.HandleFunc("GET /api/notification-preferences", protected(func(w http.ResponseWriter, r *http.Request, u int64) {
 		w.Header().Set("Cache-Control", "no-store")
-		rows(w, `SELECT COALESCE(p.referral_in_app,true) AS referral_in_app,COALESCE(p.message_in_app,true) AS message_in_app,COALESCE(p.interview_in_app,true) AS interview_in_app,COALESCE(p.interview_email,false) AS interview_email,COALESCE(p.connection_in_app,true) AS connection_in_app,COALESCE(p.application_in_app,true) AS application_in_app,COALESCE(p.application_email,false) AS application_email,COALESCE(p.job_alert_email,false) AS job_alert_email FROM users u LEFT JOIN notification_preferences p ON p.user_id=u.id WHERE u.id=$1`, u)
+		rows(w, `SELECT COALESCE(p.referral_in_app,true) AS referral_in_app,COALESCE(p.message_in_app,true) AS message_in_app,COALESCE(p.referral_email,false) AS referral_email,COALESCE(p.message_email,false) AS message_email,COALESCE(p.interview_in_app,true) AS interview_in_app,COALESCE(p.interview_email,false) AS interview_email,COALESCE(p.connection_in_app,true) AS connection_in_app,COALESCE(p.application_in_app,true) AS application_in_app,COALESCE(p.application_email,false) AS application_email,COALESCE(p.job_alert_email,false) AS job_alert_email FROM users u LEFT JOIN notification_preferences p ON p.user_id=u.id WHERE u.id=$1`, u)
 	}))
 	m.HandleFunc("PATCH /api/notification-preferences", protected(updateNotificationPreferences))
 }
@@ -58,6 +58,7 @@ func updateNotificationPreferences(w http.ResponseWriter, r *http.Request, u int
 		return
 	}
 	var referral, message, interview, emailOpt, connection, application, applicationEmail, jobAlertEmail any
+	var referralEmail, messageEmail any
 	for key, value := range b {
 		if value != "true" && value != "false" {
 			fail(w, 400, "Invalid preference")
@@ -68,6 +69,10 @@ func updateNotificationPreferences(w http.ResponseWriter, r *http.Request, u int
 			referral = value == "true"
 		case "message_in_app":
 			message = value == "true"
+		case "referral_email":
+			referralEmail = value == "true"
+		case "message_email":
+			messageEmail = value == "true"
 		case "interview_in_app":
 			interview = value == "true"
 		case "interview_email":
@@ -102,6 +107,17 @@ func updateNotificationPreferences(w http.ResponseWriter, r *http.Request, u int
 	}
 	_, err = tx.ExecContext(r.Context(), `INSERT INTO notification_preferences(user_id,referral_in_app,message_in_app,interview_in_app,interview_email,connection_in_app,application_in_app,application_email,job_alert_email) VALUES($1,COALESCE($2::boolean,true),COALESCE($3::boolean,true),COALESCE($4::boolean,true),COALESCE($5::boolean,false),COALESCE($6::boolean,true),COALESCE($7::boolean,true),COALESCE($8::boolean,false),COALESCE($9::boolean,false))
  ON CONFLICT(user_id) DO UPDATE SET referral_in_app=COALESCE($2::boolean,notification_preferences.referral_in_app),message_in_app=COALESCE($3::boolean,notification_preferences.message_in_app),interview_in_app=COALESCE($4::boolean,notification_preferences.interview_in_app),interview_email=COALESCE($5::boolean,notification_preferences.interview_email),connection_in_app=COALESCE($6::boolean,notification_preferences.connection_in_app),application_in_app=COALESCE($7::boolean,notification_preferences.application_in_app),application_email=COALESCE($8::boolean,notification_preferences.application_email),job_alert_email=COALESCE($9::boolean,notification_preferences.job_alert_email)`, u, referral, message, interview, emailOpt, connection, application, applicationEmail, jobAlertEmail)
+	if err != nil {
+		fail(w, 503, "Preferences unavailable")
+		return
+	}
+	_, err = tx.ExecContext(r.Context(), `UPDATE notification_preferences SET referral_email=COALESCE($2::boolean,referral_email),message_email=COALESCE($3::boolean,message_email) WHERE user_id=$1`, u, referralEmail, messageEmail)
+	if err == nil && referralEmail != nil && !referralEmail.(bool) {
+		_, err = tx.ExecContext(r.Context(), `UPDATE email_queue SET status='dead',encrypted_payload=NULL WHERE kind='referral_event' AND status='pending' AND referral_message_id IS NULL AND recipient=(SELECT email FROM users WHERE id=$1)`, u)
+	}
+	if err == nil && messageEmail != nil && !messageEmail.(bool) {
+		_, err = tx.ExecContext(r.Context(), `UPDATE email_queue SET status='dead',encrypted_payload=NULL WHERE kind='referral_event' AND status='pending' AND referral_message_id IS NOT NULL AND recipient=(SELECT email FROM users WHERE id=$1)`, u)
+	}
 	if err != nil {
 		fail(w, 503, "Preferences unavailable")
 		return

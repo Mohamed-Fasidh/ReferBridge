@@ -1,8 +1,44 @@
 # Requirements traceability (active implementation slice)
 
-This is a partial matrix. The preliminary inventory in `../../docs/SPECIFICATION_INVENTORY.csv` contains mechanically extracted specification bullets but is not a complete evidence-based matrix. Unlisted requirements remain to be individually assessed, implemented and tested. As of 2026-11-27, D:-local backend `go test`, `go vet`, `go build`, formatting, and race checks pass; individual feature rows remain unverified until their PostgreSQL, worker, API, browser, and provider integration evidence exists.
+This is a partial, chronological matrix. Individual rows include earlier observations and can be superseded by dated updates below and in `FINAL_VERIFICATION.md`; they must not be read as the current status without those updates. The master prompt inventory is in `MASTER_REQUIREMENTS_INVENTORY.md`, but its bullets still require individual evidence-based assessment. Unlisted requirements and production acceptance remain open.
 
-2026-11-28 AUTH-06 security update: Google completion rechecks account status and rejects MFA-enabled accounts until an OAuth MFA challenge is built. Isolated PostgreSQL regression passed for suspended, deleted and MFA-enabled accounts; provider-level acceptance remains outstanding.
+2026-11-29 résumé update: experimental S3 reads propagate cancellation; the synthetic adapter test passes. The S3 backend remains unconfigured and unconnected at runtime, and real scanning, private storage and hosted acceptance remain open. A new live homepage check was blocked by the local network proxy; prior live results are historical.
+
+2026-11-29 verification update: current isolated backend package suite passed in 373.438 seconds and frontend logic suite passed 29 tests. The backend run was non-verbose, so individual skips are not visible; neither result proves all master requirements or hosted workflows.
+
+2026-11-29 résumé update: explicit S3 configuration is now connected to the experimental API and cleanup role. Configuration, local HTTP regression and synthetic S3 integration passed; cloud-configured HTTP, real private bucket, scanner, worker deployment and production acceptance are unverified. Default remains disabled.
+
+2026-11-29 résumé verification: configured S3 upload passed with a synthetic HTTPS endpoint and isolated database. A bounded 55-second résumé HTTP deadline addresses the shorter server write deadline; focused and local HTTP regression tests passed. Slow real requests, proxy timeout, cloud HTTP flow and actual provider/scanner behavior remain unverified.
+
+2026-11-29 résumé verification update: cloud-configured HTTP handlers passed isolated upload, signed download, invalid-session and removal cases with a fake scanner and HTTPS S3 service. Router middleware with cloud configuration, real services, deployed cleanup and production acceptance remain open.
+
+2026-11-29 referral email update: default-off preference schema and an unconnected queue eligibility helper passed isolated tests. Enqueue, worker delivery and preference UI remain unimplemented; do not count referral/message emails as complete.
+
+2026-11-29 referral email update: request, decision and message actions now enqueue opt-in generic mail; worker and preference UI are connected. Isolated action, preference, worker with simulated provider, notification ownership and migration tests passed; frontend build passed. Real provider, browser, hosted flow and the final eligibility-to-send race remain unverified.
+
+2026-11-29 browser update: synthetic Chrome and isolated PostgreSQL verified both referral email settings default off and persist after save and a fresh sign-in. The test exposed an unreachable desktop sidebar item; the scrollable sidebar fix passed this viewport check. Real provider, other viewports, accessibility and hosted flow remain unverified.
+
+2026-11-29 referral email recovery update: isolated injected queue failure rolled back referral creation; simulated provider failure was retained and delivered after worker restart and accelerated retry. Real timing, actual delivery and crash boundaries remain unverified.
+
+2026-11-29 API documentation update: preliminary OpenAPI now includes referral actions, message submission and notification preferences; 14 operations matched router declarations across backend source. Complete coverage, OpenAPI validation, runtime contracts and Swagger UI remain outstanding. Referral email provider-request test confirmed generic content without synthetic private message text.
+
+2026-11-29 deletion update: outgoing referral text is redacted and user activity removed; failed authentication preserves data and another user's activity remains. Synthetic Google-linked account recovery/password sign-in/deletion passed against isolated PostgreSQL; actual Google, email delivery, browser, retained free-text audit and hosted acceptance remain open.
+
+2026-11-29 deletion update: submitted verification evidence is redacted, with review and other accounts' evidence retained; isolated regression passed. Data-handling inventory records retained listings, reports, audit data and external copies without claiming anonymity. Retention policy, external deletion and hosted verification remain open.
+
+2026-11-29 email/deletion update: pending and claimed referral emails are cancelled when either participant deletes their account; delivery eligibility rejects inactive participants. Isolated tests passed. Provider-accepted and concurrently in-flight mail cannot be recalled; hosted behavior remains unverified.
+
+2026-11-29 export update: user-submitted reports, verification evidence/status and outgoing referral history are included. Isolated owner/other-user separation tests passed, excluding reviewer notes. Browser, hosted flow and completeness across all data categories remain unverified.
+
+2026-11-29 export browser update: synthetic Chrome download verified the newly added categories and exclusion of peer data and reviewer notes against an isolated test database. Hosted operation and complete category coverage remain unverified.
+
+2026-11-29 résumé validation update: required DOCX XML parts and document type are checked; malformed and macro-enabled examples are rejected in synthetic tests. Isolated upload regressions passed. Full document validation, real-office compatibility and malware scanning remain open.
+
+2026-11-29 résumé compatibility update: a synthetic python-docx 1.2.0 file passed validation and byte-identical upload/download using an isolated fake scanner and HTTPS storage service. Other generators, real scanner/provider and full structural validation remain unverified.
+
+2026-11-29 résumé storage update: backend locations are now pinned and mismatches fail closed. Local/S3 synthetic and migration tests passed; unbound legacy objects require operator reconciliation, and real provider acceptance remains open.
+
+2026-11-29 AUTH-06 security update: Google completion rechecks account status and issues a one-use MFA challenge for MFA-enabled accounts. Isolated PostgreSQL and synthetic browser tests passed; provider-level and hosted acceptance remain outstanding. This supersedes the earlier state in which MFA-enabled accounts were rejected.
 
 2026-11-28 MAIL-01 and Render update: isolated PostgreSQL queue checks passed for lease recovery, stale-attempt rejection, retry scheduling and dead-letter handling. A previous Render image started locally with healthy API and frontend; rebuild it to include later source changes. Real SMTP, hosted Render deployment and process-restart delivery still require verification.
 
@@ -176,3 +212,203 @@ Alert-frequency changes refresh the list after either outcome in source; fronten
 Isolated queued-email cases for search changes and deletion were added but have not run.
 The expiry check runs after acquiring the code row lock; expiry while waiting for that lock remains unverified.
 
+
+2026-11-29 account deletion: the local working copy removes linked OAuth identifiers and authorization state, MFA secrets, recovery codes and pending challenges transactionally on successful password-reauthenticated deletion. Isolated PostgreSQL TestAccountDeletionReauthAndSessionRevocation passed including incorrect-password preservation. OAuth-only deletion, provider-side revocation, backup retention and live browser tests remain outstanding. MASTER_REQUIREMENTS_INVENTORY.md lists prompt bullets as unassessed and is not a completed requirements assessment.
+
+2026-11-29 backup update: synthetic single-table backup/restore rehearsal passed in isolated PostgreSQL; see BACKUP_RESTORE_VERIFICATION.md. Full application-schema restore and production backup/retention/encryption remain unverified.
+
+2026-11-29: isolated backup/restore passed on a freshly migrated application schema with a synthetic probe; representative application-data restore and production backup policy remain unverified.
+
+2026-11-29: isolated restored synthetic user, job and linked application data validated after fixture correction. Production backup scheduling and restoration remain unverified.
+
+2026-11-29: isolated tests passed for application ownership, job-verification authorization, notification ownership/preferences, and rejecting Google OAuth completion for suspended, deleted or MFA-enabled accounts. Notification test needed a longer bounded test context after an initial timeout. These results update older unrun notes but do not verify all requirements or live behavior.
+
+2026-11-29: isolated PostgreSQL reminder scheduling, interview email queue/opt-out, and authentication rate-limit concurrency tests passed; production delivery and UI acceptance remain unverified.
+
+2026-11-29: isolated job search/filtering and login/password-change/session-revocation concurrency tests passed; browser, load and hosted acceptance remain unverified.
+
+2026-11-29: full backend Go package suite passed with isolated local PostgreSQL (260.518 seconds; separately opt-in backup fixture skipped in this run and separately exercised). This updates older notes saying tests were unrun; it does not establish full feature, browser, live provider or production verification.
+
+2026-11-29: updated Vite 6.4.1 to 6.4.6 after npm audit reported a high-severity development dependency advisory. npm ci now reports zero known vulnerabilities; frontend build and 27 tests passed. A rebuilt production image and deployed validation remain outstanding.
+
+2026-11-29: referral read receipts added locally; isolated authorization and migration tests passed. Browser and production verification, large-history receipt behavior, and real-time messaging remain outstanding.
+
+2026-11-29: read-receipt batch now marks only listed received messages; isolated checks passed for authorization, blocking, mixed-batch rejection and preserving unlisted messages. It still uses polling and awaits browser verification and deployment.
+
+2026-11-29: unread referral-message indicators added locally, with isolated access/block/count tests and clean/existing schema tests passing. Browser acceptance and real-time updates remain outstanding.
+
+2026-11-29: selected account-data export implemented locally with isolated ownership, message-scope and secret-exclusion tests. The UI discloses included categories and the 1,000-record limit. Full data-category coverage, large exports and browser/live acceptance remain incomplete.
+
+2026-11-29: selected account export additionally includes saved jobs, outgoing referrals and owned notifications; isolated test and frontend checks passed. Not all data categories are included and the 1,000-record-per-section limit remains.
+
+2026-11-29 AUTH-06: local Google completion now transitions MFA-enabled users to a one-use MFA challenge; isolated account-state, invalid/valid code and replay checks passed. Real Google-provider, browser and deployment acceptance remain outstanding.
+
+2026-11-29: optional PostgreSQL-backed SSE invalidation and polling fallback added for referral messages and notifications; isolated database/stream, hub concurrency and frontend parser tests passed. Browser, multi-instance, load and hosted acceptance remain unverified. This is not Redis integration or a durable event log; see LIVE_UPDATES.md.
+
+2026-11-29: live listener reconnect after a single deliberately terminated isolated test connection passed; Nginx privacy and stream configuration changes await actual Nginx validation. Real browser, production outage and load acceptance remain pending.
+
+2026-11-29: proposed Nginx privacy and live-update configuration passed syntax validation; actual runtime behavior and rebuilt-image acceptance remain pending.
+
+2026-11-29: proposed Nginx static privacy routes passed a temporary loopback check; the streaming proxy test failed and remains unverified. That test affected the local frontend container's /dev/null; the container was restarted and its device and local HTTP response restored.
+
+2026-11-29: corrected temporary Nginx proxy test passed for forwarding a synthetic live event before upstream close. Rebuilt-image, browser and hosted proxy verification remain outstanding.
+
+2026-11-29: an isolated two-browser synthetic referral-message and read-receipt smoke test passed, with message delivery measured at 901 ms. This supersedes earlier notes saying no browser interaction had run, but does not verify all browsers, hosted Render, Nginx integration, failure modes or production capacity.
+
+2026-11-29: two independent PostgreSQL listener hubs in one process received a synthetic event. Two-browser unread indicator, message and read-receipt smoke tests passed with live updates enabled and with polling fallback. Separate deployed processes, hosted proxy, load and production acceptance remain unverified.
+
+2026-11-29: the isolated browser live-update smoke test passed across two separate local Go server processes using a shared synthetic PostgreSQL schema; it checked unread indicator, message and read receipt. Hosted Render, load balancers, load and production acceptance remain unverified.
+
+2026-11-29: local Chrome smoke tests passed for a synthetic OAuth-to-MFA completion flow and selected-account-data download. This verifies neither real Google callback nor all data categories or hosted behavior.
+
+2026-11-29: optional protected aggregate metrics endpoint added and local authorization/database-failure/isolated-PostgreSQL checks passed. Prometheus deployment, dashboard, alerting, latency metrics and production monitoring remain incomplete; see OBSERVABILITY.md.
+
+2026-11-29: local-only Prometheus/Grafana configuration, dashboard and alert rules added. Compose/YAML/JSON validation, promtool rule tests and raw endpoint exposition parsing passed. Actual running monitoring, alert routing, persistent retention and hosted production acceptance remain incomplete.
+
+2026-11-29: local Prometheus scrape and synthetic credential-failure/recovery test passed. Grafana rendering, alert delivery and hosted monitoring remain unverified.
+
+2026-11-29: local Prometheus detected a synthetic scrape failure, fired a test-threshold alert and recovered after token restoration. External alert notification delivery and hosted operations remain unverified.
+
+2026-11-29 core check: current local backend suite passed against isolated PostgreSQL (267.074 seconds; opt-in browser and backup fixtures skipped in that run), frontend build and 29 tests passed. Hosted homepage/health/privacy/jobs returned 200 and protected applications/referrals/sessions returned 401 without authentication. Hosted end-to-end workflows and undeployed local changes remain unverified.
+
+2026-11-29: account deletion now checks MFA when enabled; isolated PostgreSQL regression passed for failed and successful reauthentication and non-MFA compatibility. Concurrency, browser, Google-only deletion and production acceptance remain open.
+
+2026-11-29 AUTH-06: old MFA recovery codes and pending challenges are removed on disable and upon confirming a new setup; isolated lifecycle regression passed. Concurrency/session-revocation and hosted acceptance remain open.
+
+2026-11-29 AUTH-06/AUTH-07: MFA settings now rate limit and recheck session after account locking. Isolated tests passed for session revocation while waiting and confirmation throttling. Full concurrency stress, browser and hosted verification remain outstanding.
+
+2026-11-29 AUTH-06/AUTH-07: isolated database tests observed pending MFA and Google OAuth completions waiting on an account lock, then revoked the respective challenge or authorization and verified no new session was issued. Full concurrency stress and hosted provider acceptance remain outstanding; these changes are local.
+
+2026-11-29 AUTH-06: isolated callback and completion tests distinguish expired authorization (400) from a synthetic database query failure (503). Real Google provider, network outage and hosted acceptance remain unverified.
+
+2026-11-29: selected account export includes application status history and stored notification preferences. Isolated owner/isolation regression passed; other data categories and large exports remain incomplete, and the new fields have not been verified in a browser or on Render.
+
+2026-11-29: synthetic Chrome download verified newly added application status history and notification preferences in the exported JSON, with selected isolation/secret exclusions. Full export coverage, large datasets and hosted acceptance remain outstanding.
+
+2026-11-29: selected account export now includes interview history, application reminder time and board position; isolated owner/isolation regression passed. Complete export coverage, large datasets, browser verification of these fields and hosted acceptance remain outstanding.
+
+2026-11-29: account export includes structured posted-job details, with skills as a JSON array; isolated ownership regression passed. Remaining categories, large exports, browser and hosted verification remain open.
+
+2026-11-29 APP-07/APP-08/APP-10: isolated application and interview reminder tests passed, including email queue and opt-out checks (40.642 seconds total). Real delivery, worker reliability and hosted acceptance remain open. Application reminders are one-shot; recurrence is absent, although the master prompt's reminder bullets do not explicitly specify it.
+
+2026-11-29: current local backend suite passed against isolated PostgreSQL (266.181 seconds), including new OAuth, MFA and export regressions. Browser and backup fixtures were skipped in that suite and have separate limited evidence; this does not establish hosted acceptance or completion of all requirements.
+
+2026-11-29: saved-search export preserves filters as structured JSON and includes alert frequency; isolated ownership regression passed after correcting its synthetic alert fixture. Browser, hosted and complete-export acceptance remain open.
+
+2026-11-29 MAIL-01: isolated worker-loop retry after a simulated provider failure and loop restart passed using a synthetic welcome email and manually accelerated retry. Real delivery, OS process crash, timing and hosted worker recovery remain unverified.
+
+2026-11-29 MAIL-01: actual worker loop recovered a synthetically expired processing lease and delivered to a simulated provider in isolated PostgreSQL; encrypted failed-mail retention and retry scheduling were also checked. Real provider, crash and hosted recovery remain unverified.
+
+2026-11-29 OpenAPI: partial machine-readable contract covers five routes and passed YAML parsing; comprehensive schemas, all routes, contract tests and Swagger UI remain incomplete.
+
+2026-11-29 OpenAPI: preliminary document expanded to nine routes including sign-in and recovery; YAML parsing passed. Complete contracts and Swagger UI remain outstanding.
+
+2026-11-29 OpenAPI: partial documented-route drift check passed for nine operations; complete endpoint coverage, OpenAPI validation, runtime contract tests and Swagger UI remain outstanding.
+
+2026-11-29 export limit: isolated test confirmed explicit 413 and no partial records for a section exceeding 1,000. This validates failure behavior only; scalable export remains incomplete.
+
+2026-11-29: selected account export now streams without the previous 1,000-row section limit, with a single repeatable-read snapshot and incomplete JSON on a mid-stream error. Isolated 1,001-record and failure-injection checks passed; browser, write-timeout/proxy, large-scale load and complete data-category coverage remain open.
+
+2026-11-29: synthetic Chrome downloaded and parsed the streamed account export containing 1,001 notifications, with selected ownership/secret checks. Hosted proxy, much larger data volumes and complete data-category coverage remain open.
+
+2026-11-29: account export includes participant connection records and user-created blocks. Isolated ownership/privacy checks passed; browser, hosted and full-category coverage remain incomplete.
+
+2026-11-29: account export uses a bounded two-minute transaction and requests a matching write deadline. Isolated deadline instrumentation and export checks passed; real slow-client, proxy, hosting and load tests remain open.
+
+2026-11-29: local HTTP export completed across a synthetic response delay longer than the test server's ordinary timeout, verifying the per-export deadline on a real connection. Slow-reading clients, expiry, proxies and hosted operation remain unverified.
+
+2026-11-29: per-process account export concurrency is limited to two; capacity and isolated export tests passed. Distributed coordination and load/fairness/hosted checks remain open.
+
+2026-11-29: isolated two-concurrent-export saturation and capacity recovery test passed; distributed, real-client load and hosted checks remain open.
+
+2026-11-29 résumé management: unconnected preliminary PDF/DOCX validation helper and synthetic tests added. Upload, replacement/deletion, private storage, authorization, expiring downloads, malware scanning and production object-storage integration are not implemented; signature/ZIP checks alone are not a safety guarantee.
+
+2026-11-29 résumé: preliminary unconnected local storage adapter and isolated tests added; it assumes a trusted private existing directory. No endpoint, ownership, scan, cloud object storage, expiring access or UI yet. Windows ACL and race guarantees are unverified.
+
+2026-11-29 résumé: unconnected ClamAV INSTREAM client and simulated protocol tests added; real scanner, endpoint enforcement, private transport, object storage, authorization and UI remain unimplemented or unverified.
+
+2026-11-29 résumé: unexposed fail-closed validation/scan/store pipeline added and tested with synthetic dependencies. No runtime configuration or user workflow exists; real scanner, object storage, ownership, transactional association, orphan cleanup and browser acceptance remain incomplete.
+
+2026-11-29 résumé: owner metadata and durable cleanup queue groundwork added, with replacement/deletion and migration tests passed in isolated PostgreSQL. Cleanup processing, upload/download authorization, production storage, scanner and UI remain incomplete.
+
+2026-11-29 résumé: a preliminary unconnected cleanup helper and isolated missing-file retry test were added. No worker or upload route is enabled; real object deletion, races, cloud semantics and full workflow remain incomplete.
+
+2026-11-29 résumé cleanup: isolated retry test verified storage-error queue retention and actual deletion of a synthetic D:-local object. Cleanup remains unconnected, and concurrency, cloud storage and full workflow remain outstanding.
+
+2026-11-29 résumé cleanup: completed object keys remain as tombstones and helper rejects their reuse; isolated deletion and migration tests passed. Concurrent insertion/cleanup, retention, worker, cloud storage and full workflow remain open.
+
+2026-11-29 résumé: one object-association versus cleanup concurrency ordering was tested using a shared PostgreSQL advisory lock and tombstone. Full concurrency, worker, production storage and user workflow remain incomplete.
+
+2026-11-29 résumé: unexposed owner-scoped removal helper passed isolated ownership and idempotency checks; upload, deletion UI/API, cleanup worker, cloud storage and transactional orphan recovery remain incomplete.
+
+2026-11-29 résumé: unexposed owner-scoped read and integrity checks added and tested with isolated local files. HTTP authentication, concurrent revocation, production storage and complete download workflow remain outstanding.
+
+2026-11-29 résumé: unstarted cleanup loop passed an isolated transient failure/retry/cancellation test. Runtime configuration, worker deployment, cloud storage and full upload/download workflows remain incomplete.
+
+2026-11-29 résumé: local storage now compares the opened file with the inspected file; focused tests passed. Hostile filesystem races, ACLs, production object storage and complete user workflow remain unverified.
+
+2026-11-29 résumé: replacement metadata rollback and suspended-account rejection passed isolated database tests. Upload orphan handling, commit ambiguity, real scanner/storage and user-facing workflow remain outstanding.
+
+2026-11-29 résumé: unexposed short-lived owner/object-bound download-token helper passed focused unit tests. No authenticated link, endpoint, revocation integration, secret configuration, object storage or complete user workflow exists yet.
+
+2026-11-29 résumé: unexposed upload-reservation schema/helper and account-deletion transfer to cleanup passed isolated migration and deletion tests. Reservation finalization, expiry recovery, reserved-key writes, crash/concurrency tests and the user workflow remain incomplete.
+
+2026-11-29 résumé: preliminary expired-reservation recovery passed an isolated active/expired transfer test. No worker invokes it; upload finalization, concurrency and full workflow remain incomplete.
+
+2026-11-29 résumé: unexposed reservation finalization passed isolated success, rollback and expired-reservation tests. Object writes, concurrency, worker deployment, real storage and user workflow remain incomplete.
+
+2026-11-29 résumé: unexposed local reserved-write/finalization orchestration passed synthetic scan and local database/file tests. Real scanning, HTTP/session security, recovery/concurrency, cloud storage and user workflow remain incomplete.
+
+2026-11-29 résumé: internal upload checks session under account lock before reservation and file write; isolated revoked-session regression passed. Concurrent race and complete HTTP/production workflow remain open.
+
+2026-11-29 résumé: a blocked internal upload rejected a session revoked while waiting for the account lock in an isolated database test. Other concurrency orderings and the complete user-facing workflow remain open.
+
+2026-11-29 résumé: default-disabled experimental authenticated local PUT route added. Disabled/unsafe scanner/unauthenticated cases passed; HTTP success, real scanning, proxy sizing, cleanup deployment, read/delete API, cloud storage and UI remain incomplete.
+
+2026-11-29 résumé: default-off local PUT handler passed authenticated success and invalid-file checks against a synthetic scanner and isolated storage. Real scanner, failure paths, proxy, cleanup deployment, read/delete API, UI and cloud storage remain outstanding.
+
+2026-11-29 résumé: experimental default-off owner GET/DELETE handlers passed isolated synthetic upload/download, cross-account denial and deletion tests. Cleanup worker deployment, expiring link integration, real scanner, UI, proxy and production storage remain incomplete.
+
+2026-11-29 résumé: capability-gated experimental local upload/download/delete UI added; build and disabled-capability check passed. Real scanner, browser, accessibility, session error handling, worker, signed links and production object storage remain incomplete.
+
+2026-11-29 résumé: isolated Chrome smoke passed upload, download and delete with a synthetic scanner and local storage. Real scanner, browser privacy/accessibility, cleanup deployment, signed links, proxy and production object storage remain outstanding.
+
+2026-11-29 résumé: opt-in local cleanup worker role added; isolated loop test passed for retry and expired reservation recovery. Process deployment, cloud object storage, real scanner, signed links and hosted acceptance remain incomplete.
+
+2026-11-29 résumé: default-off local signed download URL requires both session and current object-bound token; isolated handler and token checks passed. Browser, log redaction, production storage/scanner and hosted acceptance remain outstanding.
+
+2026-11-29 résumé: signed link uses a fragment and separate request header, and synthetic browser upload/download/delete passed. Header/response logging, real scanner, cloud storage, worker and hosted acceptance remain outstanding.
+
+2026-11-29 résumé: Nginx upload path has a 5 MiB limit and passed syntax validation; actual proxied boundary and deployment tests remain outstanding. Local settings remain default-off.
+
+2026-11-29 résumé: HTTP test passed for oversized upload and unavailable scanner preserving the existing file. No local ClamAV executable or image was found; real scanning and production workflow remain unverified.
+
+2026-11-29 résumé: isolated HTTP test confirmed a prior object-bound download token is rejected after replacement. Concurrent replacement, real providers and hosted acceptance remain open.
+
+2026-11-29 résumé: expiry recovery skipped a locked reservation in an isolated PostgreSQL test; broader upload/recovery races, real scanner and production storage remain open.
+
+2026-11-29 résumé: cleanup failures now receive retry backoff so other due objects can progress; isolated failure, next-object and migration checks passed. Sustained production load and real storage remain unverified.
+
+2026-11-29 résumé: synthetic scanner detection caused HTTP upload rejection and preserved the prior file in isolated testing. Real malware detection and production workflow remain unverified.
+
+2026-11-29 résumé storage: unconnected AWS SDK S3 adapter passed a synthetic loopback test for signed conditional upload/read/delete. Real provider, bucket policy, credentials, SDK dependency audit, worker/HTTP integration and hosted acceptance remain outstanding.
+
+2026-11-29 dependency audit: fixed the SDK version flagged by GO-2026-5764; govulncheck reports zero reachable vulnerabilities and 20 module-level findings not apparently called. Project minimum Go raised to 1.24; actual Go 1.24 Docker/CI build and full dependency remediation remain unverified.
+
+2026-11-29 résumé storage: simulated S3 oversized-object and cancelled-upload checks passed. Go 1.24 image build and real provider remain unverified; no new Docker image was pulled.
+
+2026-11-29 résumé: S3 adapter implements shared store interface and passed synthetic CRUD tests; request cancellation, runtime wiring, reservation workflow and actual provider remain incomplete.
+
+2026-11-29 résumé: cleanup supports context-aware S3 deletion; synthetic cancelled-delete and storage tests passed. S3 worker wiring and integration remain incomplete.
+
+2026-11-29 résumé: S3 cleanup integration passed against isolated PostgreSQL and a synthetic loopback S3 service with an accelerated retry. Real provider, runtime worker configuration and production acceptance remain open.
+
+2026-11-29 résumé: simulated S3 cleanup refuses an object still referenced by an account; isolated database integration passed. Real provider and concurrent production behavior remain unverified.
+
+2026-11-29 résumé: shared reserved-upload orchestration supports an S3 write callback; isolated injected failure preserves the prior record and reservation. Real S3 upload, runtime integration and hosted verification remain incomplete.
+
+2026-11-29 résumé: reserved S3 upload and metadata replacement passed an isolated database/synthetic storage test. Real scanner, provider, runtime integration and production acceptance remain incomplete.
+
+2026-11-29 résumé: local workflow and simulated S3 integration passed together after shared upload refactor (57.995 seconds); real provider and production acceptance remain unverified.
+
+2026-11-29 résumé: S3 read, owner separation and content integrity passed against isolated PostgreSQL and simulated storage; production runtime and real provider remain outstanding.

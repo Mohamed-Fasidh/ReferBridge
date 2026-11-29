@@ -71,7 +71,9 @@ func professional(m *http.ServeMux) {
 	}))
 	m.HandleFunc("POST /api/admin/reports/{id}/view", admin(viewReport))
 	m.HandleFunc("GET /api/messages/{id}", protected(readReferralMessages))
+	m.HandleFunc("GET /api/messages/unread-counts", protected(referralUnreadCounts))
 	m.HandleFunc("POST /api/messages/{id}", protected(sendReferralMessage))
+	m.HandleFunc("POST /api/messages/{id}/read", protected(markReferralMessagesRead))
 }
 
 // Links remain plain text in the UI; validation avoids unsafe URL schemes.

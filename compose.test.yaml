@@ -21,6 +21,8 @@ services:
   backend:
     build: ./backend
     environment:
+      ENABLE_REALTIME: ${ENABLE_REALTIME:-false}
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
       ENABLE_JOB_ALERT_SCANNER: ${ENABLE_JOB_ALERT_SCANNER:-false}
       DATABASE_URL: postgres://referbridge_test:isolated_test_only@db:5432/referbridge_test?sslmode=disable
       EMAIL_QUEUE_KEY: ${EMAIL_QUEUE_KEY:?Set an isolated random test key}

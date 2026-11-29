@@ -1,0 +1,38 @@
+# Optional local-only overlay. Use with compose.test.yaml; see OBSERVABILITY.md.
+# Monitoring data is ephemeral and ports bind only to the local computer.
+services:
+  prometheus:
+    image: prom/prometheus:v3.15.1
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=2h
+      - --storage.tsdb.retention.size=100MB
+    ports:
+      - '127.0.0.1:19090:9090'
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+    tmpfs:
+      - /prometheus:size=134217728
+    secrets:
+      - metrics_token
+  grafana:
+    image: grafana/grafana:12.4.16
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set a unique Grafana password}
+      GF_AUTH_ANONYMOUS_ENABLED: 'false'
+      GF_USERS_ALLOW_SIGN_UP: 'false'
+    ports:
+      - '127.0.0.1:13000:3000'
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana-dashboards:ro
+    tmpfs:
+      - /var/lib/grafana:size=134217728
+    depends_on:
+      - prometheus
+secrets:
+  metrics_token:
+    file: ${METRICS_TOKEN_FILE:?Set the path of the local monitoring token file}

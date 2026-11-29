@@ -1,0 +1,332 @@
+openapi: 3.0.3
+info:
+  title: ReferBridge API (partial)
+  version: 0.1.0
+  description: >-
+    Preliminary contract for selected account endpoints. Other application
+    routes and complete response schemas are not yet documented.
+paths:
+  /api/health:
+    get:
+      summary: Check database availability
+      responses:
+        '200':
+          description: Database is reachable
+        '503':
+          description: Database unavailable
+  /api/register:
+    post:
+      summary: Request a registration verification code
+      description: The success response is generic and does not confirm account existence or delivery.
+      requestBody:
+        $ref: '#/components/requestBodies/Email'
+      responses:
+        '200':
+          description: Request accepted with a generic message
+        '400':
+          description: Invalid email
+        '503':
+          description: Verification temporarily unavailable
+  /api/verification/resend:
+    post:
+      summary: Request another verification code
+      description: The same generic response is used for cooldown and existing verified accounts.
+      requestBody:
+        $ref: '#/components/requestBodies/Email'
+      responses:
+        '200':
+          description: Request accepted with a generic message
+        '400':
+          description: Invalid email
+        '503':
+          description: Verification temporarily unavailable
+  /api/verification/confirm:
+    post:
+      summary: Verify email and set a password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, code, password, confirm_password]
+              properties:
+                email: {type: string, format: email}
+                code: {type: string, pattern: '^[0-9]{6}$'}
+                password: {type: string, format: password, minLength: 12, maxLength: 128}
+                confirm_password: {type: string, format: password}
+      responses:
+        '200':
+          description: Email verified
+        '400':
+          description: Invalid or expired verification input
+        '503':
+          description: Verification temporarily unavailable
+  /api/login:
+    post:
+      summary: Sign in using email and password
+      description: A successful response contains a session token or an MFA challenge. The remember field is the string 'true' or 'false'.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: {type: string, format: email}
+                password: {type: string, format: password}
+                remember: {type: string, enum: ['true', 'false']}
+      responses:
+        '200':
+          description: Session issued or MFA challenge required
+        '400':
+          description: Invalid input
+        '401':
+          description: Invalid credentials or sign-in denied
+        '503':
+          description: Sign-in temporarily unavailable
+  /api/login/mfa:
+    post:
+      summary: Complete an MFA sign-in challenge
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challenge, code]
+              properties:
+                challenge: {type: string, minLength: 64, maxLength: 64}
+                code: {type: string, description: Authenticator or recovery code}
+      responses:
+        '200':
+          description: Session issued
+        '400':
+          description: Invalid request format
+        '401':
+          description: Invalid code or expired challenge
+        '503':
+          description: MFA sign-in temporarily unavailable
+  /api/forgot-password:
+    post:
+      summary: Request a password reset link
+      description: Success is generic and does not reveal account existence or delivery.
+      requestBody:
+        $ref: '#/components/requestBodies/Email'
+      responses:
+        '200':
+          description: Request accepted with a generic message
+        '400':
+          description: Invalid email
+        '503':
+          description: Recovery temporarily unavailable
+  /api/reset-password:
+    post:
+      summary: Reset password with a one-use token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, password, confirm_password]
+              properties:
+                token: {type: string, minLength: 64, maxLength: 64}
+                password: {type: string, format: password, minLength: 12, maxLength: 128}
+                confirm_password: {type: string, format: password}
+      responses:
+        '200':
+          description: Password reset
+        '400':
+          description: Invalid or expired token or invalid password
+        '500':
+          description: Password update failed
+        '503':
+          description: Reset temporarily unavailable
+  /api/account/export:
+    get:
+      summary: Download selected account data
+      description: Owner-scoped streamed JSON for selected categories. An interrupted stream is incomplete JSON and must be rejected. Not a complete account export.
+      security:
+        - bearerSession: []
+      responses:
+        '200':
+          description: Selected account data; response is not cacheable
+        '401':
+          description: Session invalid or expired
+        '429':
+          description: Export capacity is busy; retry later
+        '503':
+          description: Export unavailable
+  /api/notification-preferences:
+    get:
+      summary: Get notification preferences
+      description: Returns a list containing one preference object; referral and message email preferences default to false.
+      security:
+        - bearerSession: []
+      responses:
+        '200':
+          description: Preferences for the signed-in account
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/NotificationPreferences'
+        '401':
+          description: Session invalid or expired
+        '503':
+          description: Preferences unavailable
+    patch:
+      summary: Update notification preferences
+      description: Values are the strings 'true' and 'false'. Disabling referral or message emails cancels matching pending emails; an email already being sent may still arrive.
+      security:
+        - bearerSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              additionalProperties: false
+              properties:
+                referral_in_app: {type: string, enum: ['true', 'false']}
+                message_in_app: {type: string, enum: ['true', 'false']}
+                referral_email: {type: string, enum: ['true', 'false']}
+                message_email: {type: string, enum: ['true', 'false']}
+                connection_in_app: {type: string, enum: ['true', 'false']}
+                interview_in_app: {type: string, enum: ['true', 'false']}
+                interview_email: {type: string, enum: ['true', 'false']}
+                application_in_app: {type: string, enum: ['true', 'false']}
+                application_email: {type: string, enum: ['true', 'false']}
+                job_alert_email: {type: string, enum: ['true', 'false']}
+      responses:
+        '200':
+          description: Preferences saved
+        '400':
+          description: Empty or invalid preference
+        '401':
+          description: Session invalid or expired
+        '503':
+          description: Preferences or requested job alerts unavailable
+  /api/referrals:
+    post:
+      summary: Request a referral for another user's listing
+      security:
+        - bearerSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [job_id, message]
+              properties:
+                job_id: {type: string, description: Numeric listing ID}
+                message: {type: string}
+      responses:
+        '200':
+          description: Referral request created
+        '400':
+          description: Message missing
+        '401':
+          description: Session invalid or expired
+        '404':
+          description: Listing unavailable, duplicate request, or access denied
+        '429':
+          description: Referral request limit reached
+        '503':
+          description: Referral temporarily unavailable
+  /api/referrals/{id}:
+    patch:
+      summary: Accept or decline a pending referral request
+      security:
+        - bearerSession: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: integer, format: int64}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: {type: string, enum: [accepted, declined]}
+      responses:
+        '200':
+          description: Decision recorded
+        '400':
+          description: Invalid decision
+        '401':
+          description: Session invalid or expired
+        '404':
+          description: Referral unavailable or access denied
+        '503':
+          description: Referral temporarily unavailable
+  /api/messages/{id}:
+    post:
+      summary: Send a referral conversation message
+      security:
+        - bearerSession: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: integer, format: int64, description: Referral ID}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message]
+              properties:
+                message: {type: string}
+      responses:
+        '200':
+          description: Message recorded
+        '400':
+          description: Message missing
+        '401':
+          description: Session invalid or expired
+        '404':
+          description: Conversation unavailable or access denied
+        '429':
+          description: Message limit reached
+        '503':
+          description: Conversation temporarily unavailable
+components:
+  schemas:
+    NotificationPreferences:
+      type: object
+      properties:
+        referral_in_app: {type: boolean}
+        message_in_app: {type: boolean}
+        referral_email: {type: boolean}
+        message_email: {type: boolean}
+        connection_in_app: {type: boolean}
+        interview_in_app: {type: boolean}
+        interview_email: {type: boolean}
+        application_in_app: {type: boolean}
+        application_email: {type: boolean}
+        job_alert_email: {type: boolean}
+  securitySchemes:
+    bearerSession:
+      type: http
+      scheme: bearer
+  requestBodies:
+    Email:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [email]
+            properties:
+              email: {type: string, format: email}

@@ -95,6 +95,7 @@ def main():
     wait_for_api_ready()
     check_frontend_status('/', 200)
     check_frontend_status('/reset-password', 200)
+    check_frontend_status('/privacy', 200)
     check_frontend_status('/unknown-test-path', 404)
     check_frontend_status('/assets/missing-test-file.js', 404)
     email = 'test-' + uuid.uuid4().hex + '@example.invalid'

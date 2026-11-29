@@ -12,3 +12,4 @@ await import('./notification-preferences.test.mjs');
 
 await import('./password-policy.test.mjs');
 await import('./security-event-labels.test.mjs');
+await import('./live-updates.test.mjs');

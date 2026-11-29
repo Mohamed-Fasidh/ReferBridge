@@ -17,6 +17,8 @@ services:
   backend:
     build: ./backend
     environment:
+      ENABLE_REALTIME: ${ENABLE_REALTIME:-false}
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
       EMAIL_QUEUE_KEY: ${EMAIL_QUEUE_KEY:-}
       OTP_EXPIRY_SECONDS: ${OTP_EXPIRY_SECONDS:-600}
       OTP_COOLDOWN_SECONDS: ${OTP_COOLDOWN_SECONDS:-60}

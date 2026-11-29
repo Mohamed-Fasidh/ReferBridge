@@ -1,0 +1,51 @@
+rule_files:
+  - ../alerts.yml
+evaluation_interval: 30s
+tests:
+  - name: failures raise bounded alerts
+    interval: 30s
+    input_series:
+      - series: 'up{job="referbridge",instance="backend:8080"}'
+        values: '0x12'
+      - series: 'referbridge_database_up{job="referbridge",instance="backend:8080"}'
+        values: '0x12'
+      - series: 'referbridge_email_queue_messages{job="referbridge",instance="backend:8080",status="dead"}'
+        values: '1x12'
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: ReferBridgeDatabaseQueryUnavailable
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: ReferBridgeDatabaseQueryUnavailable
+        exp_alerts:
+          - exp_labels: {job: referbridge, instance: 'backend:8080', severity: warning}
+            exp_annotations: {summary: ReferBridge queue database query is failing}
+      - eval_time: 2m
+        alertname: ReferBridgeMetricsUnavailable
+        exp_alerts:
+          - exp_labels: {job: referbridge, instance: 'backend:8080', severity: warning}
+            exp_annotations: {summary: ReferBridge metrics cannot be scraped}
+      - eval_time: 5m
+        alertname: ReferBridgeDeadEmailRecords
+        exp_alerts:
+          - exp_labels: {job: referbridge, instance: 'backend:8080', status: dead, severity: warning}
+            exp_annotations: {summary: ReferBridge has dead or cancelled email records to review}
+  - name: healthy metrics do not fire
+    interval: 30s
+    input_series:
+      - series: 'up{job="referbridge",instance="backend:8080"}'
+        values: '1x12'
+      - series: 'referbridge_database_up{job="referbridge",instance="backend:8080"}'
+        values: '1x12'
+      - series: 'referbridge_email_queue_messages{job="referbridge",instance="backend:8080",status="dead"}'
+        values: '0x12'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: ReferBridgeMetricsUnavailable
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: ReferBridgeDatabaseQueryUnavailable
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: ReferBridgeDeadEmailRecords
+        exp_alerts: []
