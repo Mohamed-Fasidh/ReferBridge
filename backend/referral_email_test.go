@@ -179,6 +179,10 @@ func TestReferralEmailEligibility(t *testing.T) {
 	previousDB := db
 	db = database
 	defer func() { db = previousDB }()
+	requesterToken, ownerToken := random(), random()
+	if _, err = database.ExecContext(ctx, `INSERT INTO sessions(token,user_id,expires) VALUES($1,$2,now()+interval '1 hour'),($3,$4,now()+interval '1 hour')`, tokenDigest(requesterToken), requester, tokenDigest(ownerToken), owner); err != nil {
+		t.Fatal(err)
+	}
 	pref := httptest.NewRequest(http.MethodPatch, "/api/notification-preferences", strings.NewReader(`{"referral_email":"true","message_email":"true"}`))
 	prefResponse := httptest.NewRecorder()
 	updateNotificationPreferences(prefResponse, pref, owner)
@@ -193,6 +197,7 @@ func TestReferralEmailEligibility(t *testing.T) {
 		t.Fatal(err)
 	}
 	failedRequest := httptest.NewRequest(http.MethodPost, "/api/referrals", strings.NewReader(`{"job_id":"`+strconv.FormatInt(failedJob, 10)+`","message":"Synthetic request"}`))
+	failedRequest.Header.Set("Authorization", "Bearer "+requesterToken)
 	failedResponse := httptest.NewRecorder()
 	createReferral(failedResponse, failedRequest, requester)
 	var exists bool
@@ -207,6 +212,7 @@ func TestReferralEmailEligibility(t *testing.T) {
 		t.Fatal(err)
 	}
 	req := httptest.NewRequest(http.MethodPost, "/api/referrals", strings.NewReader(`{"job_id":"`+strconv.FormatInt(job2, 10)+`","message":"Synthetic request"}`))
+	req.Header.Set("Authorization", "Bearer "+requesterToken)
 	resp := httptest.NewRecorder()
 	createReferral(resp, req, requester)
 	if resp.Code != 200 {
@@ -233,6 +239,7 @@ func TestReferralEmailEligibility(t *testing.T) {
 		t.Fatalf("queued request is ineligible: %v", err)
 	}
 	decision := httptest.NewRequest(http.MethodPost, "/api/referrals/decision", strings.NewReader(`{"status":"accepted"}`))
+	decision.Header.Set("Authorization", "Bearer "+ownerToken)
 	decision.SetPathValue("id", strconv.FormatInt(newReferral, 10))
 	decisionResponse := httptest.NewRecorder()
 	decideReferral(decisionResponse, decision, owner)
@@ -244,6 +251,7 @@ func TestReferralEmailEligibility(t *testing.T) {
 		t.Fatalf("decision email not queued: %v", err)
 	}
 	msg := httptest.NewRequest(http.MethodPost, "/api/referrals/message", strings.NewReader(`{"message":"Private message"}`))
+	msg.Header.Set("Authorization", "Bearer "+requesterToken)
 	msg.SetPathValue("id", strconv.FormatInt(newReferral, 10))
 	msgResponse := httptest.NewRecorder()
 	sendReferralMessage(msgResponse, msg, requester)

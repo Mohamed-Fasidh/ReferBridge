@@ -75,7 +75,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import time, urllib.request
-          for _ in range(90):
+          for _ in range(120):
               try:
                   with urllib.request.urlopen('http://127.0.0.1:15173/api/health', timeout=2) as response:
                       if response.status == 200: break
@@ -86,5 +86,21 @@ jobs:
         env:
           REFERBRIDGE_TEST_API: http://127.0.0.1:15173
           REFERBRIDGE_TEST_MAILPIT: http://127.0.0.1:18025
+      - name: Build and start the Render web image
+        run: |
+          docker compose -p referbridge-ci -f compose.test.yaml exec -T db \
+            psql -U referbridge_test -d referbridge_test -v ON_ERROR_STOP=1 \
+            -c 'CREATE SCHEMA render_image_test'
+          docker build -f Dockerfile.render -t referbridge-ci-render .
+          docker run -d --name referbridge-ci-render --network referbridge-ci_default \
+            -p 127.0.0.1:15174:10000 \
+            -e PORT=10000 \
+            -e 'DATABASE_URL=postgres://referbridge_test:isolated_test_only@db:5432/referbridge_test?sslmode=disable&search_path=render_image_test' \
+            -e EMAIL_QUEUE_KEY \
+            referbridge-ci-render
+      - name: Check single-service website and API
+        run: python3 tests/render_image_smoke.py
+      - if: always()
+        run: docker rm -f referbridge-ci-render || true
       - if: always()
         run: docker compose -p referbridge-ci -f compose.test.yaml down

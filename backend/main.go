@@ -307,7 +307,9 @@ func main() {
 			log.Fatal("Invalid email queue key")
 		}
 	}
-	migrationCtx, cancelMigration := context.WithTimeout(context.Background(), 60*time.Second)
+	// A clean database may need the entire migration chain; keep startup bounded
+	// while allowing slower disks and concurrent instance initialization.
+	migrationCtx, cancelMigration := context.WithTimeout(context.Background(), 3*time.Minute)
 	e = applyMigrations(migrationCtx, db)
 	cancelMigration()
 	if e != nil {

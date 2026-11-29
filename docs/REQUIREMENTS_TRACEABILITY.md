@@ -38,6 +38,24 @@ This is a partial, chronological matrix. Individual rows include earlier observa
 
 2026-11-29 résumé storage update: backend locations are now pinned and mismatches fail closed. Local/S3 synthetic and migration tests passed; unbound legacy objects require operator reconciliation, and real provider acceptance remains open.
 
+2026-11-29 hosted check: GitHub Actions CI for commit 3662b51 completed successfully; public Render homepage and health returned HTTP 200 and served the referral-email preference text. Exact hosted backend commit and authenticated/provider workflows remain unverified.
+
+2026-11-29 CI detail: frontend, backend (including race tests), formatting and isolated Compose auth/mail integration jobs each succeeded. The Render-specific Dockerfile and full release requirements are not established by those checks. Eighteen master inventory entries now reflect scoped results; most still need assessment.
+
+2026-11-29 Render image update: an unpushed CI build and loopback smoke check was added; syntax and a simulated HTTP target passed. Actual Docker image execution remains unverified due to this session's Docker access restriction.
+
+2026-11-29 Render image verification: Dockerfile.render built on D: and served the homepage and API against a pre-migrated isolated schema. Existing test database startup rejected mixed migration checksums; a fresh schema startup exceeded the 60-second migration timeout. An unpushed attributes rule pins migration line endings. Existing database reconciliation and slow clean startup remain open; no production migration was attempted.
+
+2026-11-29 clean-start update: after extending the bounded migration timeout to three minutes, the rebuilt image applied all 50 migrations in an isolated schema and passed loopback website/API smoke checks. Existing mixed-checksum databases and production upgrade timing remain unverified; changes are unpushed.
+
+2026-11-29 checksum update: LF/CRLF variant detection adds a diagnostic while still rejecting mismatches; isolated migration regression passed. It does not repair or establish equivalence of historical SQL; existing database review remains open.
+
+2026-11-29 deployment verification update: the unpushed Render image CI check now targets a new test schema; configuration and syntax checks passed. Recovery documentation describes evidence and backup prerequisites without automatically changing migration ledgers. Revised CI and production recovery remain unverified.
+
+2026-11-29 Render smoke update: isolated timeout-adjusted image served its JavaScript asset and privacy route along with health and protected API responses. The tested image predates the migration diagnostic, and updated CI has not run remotely.
+
+2026-11-29 session-race update: connection request/decision, block creation and referral mutations recheck the caller after account locks. Isolated tests rejected revoked connection and referral-message requests waiting on locks; other routes and concurrency schedules remain to be assessed.
+
 2026-11-29 AUTH-06 security update: Google completion rechecks account status and issues a one-use MFA challenge for MFA-enabled accounts. Isolated PostgreSQL and synthetic browser tests passed; provider-level and hosted acceptance remain outstanding. This supersedes the earlier state in which MFA-enabled accounts were rejected.
 
 2026-11-28 MAIL-01 and Render update: isolated PostgreSQL queue checks passed for lease recovery, stale-attempt rejection, retry scheduling and dead-letter handling. A previous Render image started locally with healthy API and frontend; rebuild it to include later source changes. Real SMTP, hosted Render deployment and process-restart delivery still require verification.

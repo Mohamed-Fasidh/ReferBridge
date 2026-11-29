@@ -793,6 +793,15 @@ func TestNotificationOwnershipAndPreferences(t *testing.T) {
 	if _, err = db.ExecContext(ctx, "UPDATE users SET skills=' sql , GO ' WHERE id=$1", requester); err != nil {
 		t.Fatal(err)
 	}
+	if _, err = db.ExecContext(ctx, `UPDATE users SET suspended_at=now() WHERE id=$1`, owner); err != nil {
+		t.Fatal(err)
+	}
+	call("POST", "/api/connections/requests", req, "requester-token", 404)
+	call("POST", fmt.Sprintf("/api/messages/%d", secondReferral), `{"message":"Unavailable recipient"}`, "requester-token", 404)
+	call("POST", "/api/referrals", fmt.Sprintf(`{"job_id":"%d","message":"Unavailable recipient"}`, thirdJob), "requester-token", 404)
+	if _, err = db.ExecContext(ctx, `UPDATE users SET suspended_at=NULL WHERE id=$1`, owner); err != nil {
+		t.Fatal(err)
+	}
 	var matches []struct {
 		ID     int64  `json:"id"`
 		Count  int    `json:"matched_count"`
@@ -809,6 +818,114 @@ func TestNotificationOwnershipAndPreferences(t *testing.T) {
 		t.Fatal("name filter ignored")
 	}
 
+	// Simulate a request that passed middleware, then waited for the account
+	// lock while another transaction revoked its session.
+	holding, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = holding.ExecContext(ctx, `SELECT id FROM users WHERE id=$1 FOR UPDATE`, requester); err != nil {
+		holding.Rollback()
+		t.Fatal(err)
+	}
+	raceDone := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		r := httptest.NewRequest("POST", "/api/connections/requests", strings.NewReader(req))
+		r.Header.Set("Authorization", "Bearer requester-token")
+		w := httptest.NewRecorder()
+		routes().ServeHTTP(w, r)
+		raceDone <- w
+	}()
+	observed := false
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
+		if err = db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE 'SELECT id FROM users WHERE id IN (%')`).Scan(&observed); err != nil {
+			holding.Rollback()
+			t.Fatal(err)
+		}
+		if observed {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if !observed {
+		holding.Rollback()
+		t.Fatal("connection request did not wait for account lock")
+	}
+	if _, err = holding.ExecContext(ctx, `DELETE FROM sessions WHERE token=$1`, tokenDigest("requester-token")); err != nil {
+		holding.Rollback()
+		t.Fatal(err)
+	}
+	if err = holding.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-raceDone:
+		if got.Code != 401 {
+			t.Fatalf("revoked connection request returned %d", got.Code)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("connection request did not finish")
+	}
+	var raceCreated bool
+	if err = db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM professional_connections WHERE requester_id=$1 AND recipient_id=$2)`, requester, owner).Scan(&raceCreated); err != nil || raceCreated {
+		t.Fatalf("revoked session created connection: %v", err)
+	}
+	if _, err = db.ExecContext(ctx, `INSERT INTO sessions(token,user_id,expires) VALUES($1,$2,now()+interval '1 hour')`, tokenDigest("requester-token"), requester); err != nil {
+		t.Fatal(err)
+	}
+	holding, err = db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = holding.ExecContext(ctx, `SELECT id FROM users WHERE id=$1 FOR UPDATE`, requester); err != nil {
+		holding.Rollback()
+		t.Fatal(err)
+	}
+	go func() {
+		r := httptest.NewRequest("POST", fmt.Sprintf("/api/messages/%d", secondReferral), strings.NewReader(`{"message":"revoked synthetic message"}`))
+		r.Header.Set("Authorization", "Bearer requester-token")
+		w := httptest.NewRecorder()
+		routes().ServeHTTP(w, r)
+		raceDone <- w
+	}()
+	observed = false
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
+		if err = db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE 'SELECT id FROM users WHERE id IN (%')`).Scan(&observed); err != nil {
+			holding.Rollback()
+			t.Fatal(err)
+		}
+		if observed {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if !observed {
+		holding.Rollback()
+		t.Fatal("referral message did not wait for account lock")
+	}
+	if _, err = holding.ExecContext(ctx, `DELETE FROM sessions WHERE token=$1`, tokenDigest("requester-token")); err != nil {
+		holding.Rollback()
+		t.Fatal(err)
+	}
+	if err = holding.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-raceDone:
+		if got.Code != 401 {
+			t.Fatalf("revoked referral message returned %d", got.Code)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("referral message did not finish")
+	}
+	var revokedMessage bool
+	if err = db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM referral_messages WHERE referral_id=$1 AND message='revoked synthetic message')`, secondReferral).Scan(&revokedMessage); err != nil || revokedMessage {
+		t.Fatalf("revoked session sent referral message: %v", err)
+	}
+	if _, err = db.ExecContext(ctx, `INSERT INTO sessions(token,user_id,expires) VALUES($1,$2,now()+interval '1 hour')`, tokenDigest("requester-token"), requester); err != nil {
+		t.Fatal(err)
+	}
+
 	call("POST", "/api/connections/requests", req, "requester-token", 200)
 	var connectionID int64
 	if err = db.QueryRowContext(ctx, "SELECT id FROM professional_connections WHERE requester_id=$1 AND recipient_id=$2", requester, owner).Scan(&connectionID); err != nil {
@@ -817,6 +934,13 @@ func TestNotificationOwnershipAndPreferences(t *testing.T) {
 	connPath := fmt.Sprintf("/api/connections/requests/%d", connectionID)
 	call("PATCH", connPath, `{"status":"accepted"}`, "requester-token", 404)
 	call("PATCH", connPath, `{"status":"accepted"}`, "other-token", 404)
+	if _, err = db.ExecContext(ctx, `UPDATE users SET suspended_at=now() WHERE id=$1`, requester); err != nil {
+		t.Fatal(err)
+	}
+	call("PATCH", connPath, `{"status":"accepted"}`, "owner-token", 404)
+	if _, err = db.ExecContext(ctx, `UPDATE users SET suspended_at=NULL WHERE id=$1`, requester); err != nil {
+		t.Fatal(err)
+	}
 	call("PATCH", connPath, `{"status":"accepted"}`, "owner-token", 200)
 	if _, err = db.ExecContext(ctx, "UPDATE users SET profile_visibility='connections',work_experience='Synthetic experience' WHERE id=$1", owner); err != nil {
 		t.Fatal(err)

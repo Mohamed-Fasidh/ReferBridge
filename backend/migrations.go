@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -12,6 +13,14 @@ import (
 
 //go:embed migrations/*.sql
 var migrationFiles embed.FS
+
+// A matching alternate line-ending hash is diagnostic only. SQL literals can
+// contain line breaks, so it is never treated as proof of equivalent history.
+func migrationLineEndingVariantMatches(content []byte, stored string) bool {
+	lf := bytes.ReplaceAll(content, []byte("\r\n"), []byte("\n"))
+	crlf := bytes.ReplaceAll(lf, []byte("\n"), []byte("\r\n"))
+	return stored == fmt.Sprintf("%x", sha256.Sum256(lf)) || stored == fmt.Sprintf("%x", sha256.Sum256(crlf))
+}
 
 // applyMigrations serializes startup across API instances, applies each file in
 // a transaction, and refuses changed history. It never drops tables or data.
@@ -88,6 +97,9 @@ func applyMigrations(ctx context.Context, database *sql.DB) error {
 		err = tx.QueryRowContext(ctx, "SELECT checksum FROM schema_migrations WHERE version=$1", name).Scan(&stored)
 		if err == nil {
 			if stored != checksum {
+				if migrationLineEndingVariantMatches(content, stored) {
+					return fmt.Errorf("migration %s checksum mismatch: possible line-ending difference; restore the original migration bytes and review the migration ledger", name)
+				}
 				return fmt.Errorf("migration %s checksum mismatch", name)
 			}
 			continue

@@ -39,6 +39,12 @@ func referralPair(w http.ResponseWriter, r *http.Request, tx *sql.Tx, u, id int6
 		fail(w, 503, "Referral unavailable")
 		return 0, false
 	}
+	if !activePairActor(w, r, tx, u) {
+		return 0, false
+	}
+	if !activePairPeer(w, r, tx, other) {
+		return 0, false
+	}
 	blocked, err := blockedPair(r.Context(), tx, u, other)
 	if err != nil {
 		fail(w, 503, "Referral unavailable")
@@ -103,6 +109,12 @@ func createReferral(w http.ResponseWriter, r *http.Request, u int64) {
 	}
 	if err != nil {
 		fail(w, 503, "Referral unavailable")
+		return
+	}
+	if !activePairActor(w, r, tx, u) {
+		return
+	}
+	if !activePairPeer(w, r, tx, owner) {
 		return
 	}
 	blocked, err := blockedPair(r.Context(), tx, u, owner)

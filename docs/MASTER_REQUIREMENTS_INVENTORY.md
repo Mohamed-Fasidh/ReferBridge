@@ -700,37 +700,37 @@ This is a mechanical inventory of prompt bullets, not an implementation or verif
 | MP-694 | Frontend validation | Production build | Assessment required |
 | MP-695 | Frontend validation | Dependency vulnerability review | Assessment required |
 | MP-696 | Infrastructure validation | Docker Compose configuration validation | Assessment required |
-| MP-697 | Infrastructure validation | Docker image builds | Assessment required |
-| MP-698 | Infrastructure validation | Container startup | Assessment required |
-| MP-699 | Infrastructure validation | Health checks | Assessment required |
-| MP-700 | Infrastructure validation | Database readiness | Assessment required |
+| MP-697 | Infrastructure validation | Docker image builds | PARTIAL — GitHub CI built isolated Compose images; Render Dockerfile build not independently verified. |
+| MP-698 | Infrastructure validation | Container startup | PARTIAL — GitHub CI started the isolated Compose stack; hosted container identity not verified. |
+| MP-699 | Infrastructure validation | Health checks | PARTIAL — isolated CI health check and public Render health HTTP 200; full infrastructure health unverified. |
+| MP-700 | Infrastructure validation | Database readiness | PARTIAL — isolated PostgreSQL readiness and migration tests passed; production recovery remains unverified. |
 | MP-701 | Infrastructure validation | Redis readiness | Assessment required |
-| MP-702 | Infrastructure validation | Worker readiness | Assessment required |
-| MP-703 | Infrastructure validation | Nginx routing | Assessment required |
+| MP-702 | Infrastructure validation | Worker readiness | PARTIAL — CI started the isolated email worker and ran auth/mail integration; production worker readiness remains unverified. |
+| MP-703 | Infrastructure validation | Nginx routing | PARTIAL — CI exercised Nginx routing through isolated registration and email integration; hosted proxy coverage is incomplete. |
 | MP-704 | Infrastructure validation | Production configuration validation | Assessment required |
 | MP-705 | Infrastructure validation | Infrastructure formatting and validation | Assessment required |
-| MP-706 | Functional validation | Registration and email verification | Assessment required |
+| MP-706 | Functional validation | Registration and email verification | PARTIAL — isolated registration, verification and email integration passed; full hosted acceptance unverified. |
 | MP-707 | Functional validation | Login and logout | Assessment required |
-| MP-708 | Functional validation | Forgot password and password reset | Assessment required |
+| MP-708 | Functional validation | Forgot password and password reset | PARTIAL — isolated recovery/reset integration passed; current hosted end-to-end recovery not retested. |
 | MP-709 | Functional validation | Session management | Assessment required |
 | MP-710 | Functional validation | Two-factor authentication | Assessment required |
 | MP-711 | Functional validation | Job discovery | Assessment required |
 | MP-712 | Functional validation | Referral workflows | Assessment required |
 | MP-713 | Functional validation | Networking | Assessment required |
 | MP-714 | Functional validation | Messaging | Assessment required |
-| MP-715 | Functional validation | Résumé management | Assessment required |
+| MP-715 | Functional validation | Résumé management | PARTIAL — disabled-by-default résumé workflow passed synthetic local and S3 tests; real scanner and provider unverified. |
 | MP-716 | Functional validation | Application management | Assessment required |
 | MP-717 | Functional validation | Notifications | Assessment required |
 | MP-718 | Functional validation | Administrative workflows | Assessment required |
 | MP-719 | Production-oriented validation | Security regression tests | Assessment required |
-| MP-720 | Production-oriented validation | Dependency scanning | Assessment required |
+| MP-720 | Production-oriented validation | Dependency scanning | PARTIAL — earlier Go dependency scan reported no reachable vulnerabilities, with non-reachable findings requiring review; comprehensive scan incomplete. |
 | MP-721 | Production-oriented validation | Container scanning | Assessment required |
 | MP-722 | Production-oriented validation | Secret scanning | Assessment required |
 | MP-723 | Production-oriented validation | Accessibility tests | Assessment required |
 | MP-724 | Production-oriented validation | Cross-browser tests | Assessment required |
 | MP-725 | Production-oriented validation | Performance tests | Assessment required |
-| MP-726 | Production-oriented validation | Backup and restore tests | Assessment required |
-| MP-727 | Production-oriented validation | Migration compatibility tests | Assessment required |
+| MP-726 | Production-oriented validation | Backup and restore tests | PARTIAL — synthetic isolated backup/restore rehearsal passed; production backup policy and recovery unverified. |
+| MP-727 | Production-oriented validation | Migration compatibility tests | PARTIAL — isolated clean, existing and concurrent migrations passed through migration 050; production migration and restore not verified. |
 | MP-728 | Production-oriented validation | Failure recovery tests | Assessment required |
 | MP-729 | Production-oriented validation | Deployment configuration validation | Assessment required |
 | MP-730 | 25. Requirements traceability and completion rules | Requirement ID | Assessment required |
@@ -758,13 +758,13 @@ This is a mechanical inventory of prompt bullets, not an implementation or verif
 | MP-752 | 26. External dependencies and acceptance blockers | Production object storage credentials | Assessment required |
 | MP-753 | 26. External dependencies and acceptance blockers | Domain ownership | Assessment required |
 | MP-754 | 26. External dependencies and acceptance blockers | TLS certificates | Assessment required |
-| MP-755 | 26. External dependencies and acceptance blockers | GitHub repository permissions | Assessment required |
+| MP-755 | 26. External dependencies and acceptance blockers | GitHub repository permissions | IMPLEMENTED AND VERIFIED — commit 3662b51 was pushed to GitHub main; no broader permissions assessment. |
 | MP-756 | 26. External dependencies and acceptance blockers | Production monitoring infrastructure | Assessment required |
 | MP-757 | 26. External dependencies and acceptance blockers | Independent security assessment | Assessment required |
 | MP-758 | 26. External dependencies and acceptance blockers | Applicable legal and privacy review | Assessment required |
-| MP-759 | 27. Production readiness release gates | All mandatory source-level features implemented. | Assessment required |
+| MP-759 | 27. Production readiness release gates | All mandatory source-level features implemented. | PARTIALLY IMPLEMENTED — outstanding features and integrations remain; see requirements traceability. |
 | MP-760 | 27. Production readiness release gates | No unresolved critical or high-severity security issues. | Assessment required |
-| MP-761 | 27. Production readiness release gates | All required build and test suites passing. | Assessment required |
+| MP-761 | 27. Production readiness release gates | All required build and test suites passing. | PARTIAL — GitHub CI frontend, backend, formatting and isolated Compose integration jobs passed; other required validation remains. |
 | MP-762 | 27. Production readiness release gates | Database migrations verified. | Assessment required |
 | MP-763 | 27. Production readiness release gates | Backup and restoration verified. | Assessment required |
 | MP-764 | 27. Production readiness release gates | Authentication and authorization verified. | Assessment required |
@@ -772,8 +772,8 @@ This is a mechanical inventory of prompt bullets, not an implementation or verif
 | MP-766 | 27. Production readiness release gates | Production email delivery verified. | Assessment required |
 | MP-767 | 27. Production readiness release gates | Google OAuth verified with authorized credentials. | Assessment required |
 | MP-768 | 27. Production readiness release gates | Production TLS verified. | Assessment required |
-| MP-769 | 27. Production readiness release gates | Monitoring and alerting operational. | Assessment required |
-| MP-770 | 27. Production readiness release gates | Deployment and rollback verified. | Assessment required |
+| MP-769 | 27. Production readiness release gates | Monitoring and alerting operational. | IMPLEMENTED — VERIFICATION PENDING — local monitoring configuration exists; production monitoring operational status unknown. |
+| MP-770 | 27. Production readiness release gates | Deployment and rollback verified. | PARTIAL — updated frontend served and public health returned HTTP 200; exact backend deployment and rollback unverified. |
 | MP-771 | 27. Production readiness release gates | Performance targets validated for the intended workload. | Assessment required |
 | MP-772 | 27. Production readiness release gates | Privacy and data retention requirements reviewed. | Assessment required |
 | MP-773 | 27. Production readiness release gates | Remaining risks explicitly accepted by the authorized project owner. | Assessment required |
@@ -789,4 +789,4 @@ This is a mechanical inventory of prompt bullets, not an implementation or verif
 | MP-783 | 28. Final deliverables | Redundant backups | Assessment required |
 | MP-784 | F. Production readiness decision | READY FOR PRODUCTION | Assessment required |
 | MP-785 | F. Production readiness decision | RELEASE CANDIDATE — EXTERNAL ACCEPTANCE PENDING | Assessment required |
-| MP-786 | F. Production readiness decision | NOT READY FOR PRODUCTION | Assessment required |
+| MP-786 | F. Production readiness decision | NOT READY FOR PRODUCTION | NOT READY FOR PRODUCTION — release gates remain unmet; see FINAL_VERIFICATION.md. |

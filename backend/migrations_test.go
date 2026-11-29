@@ -1,8 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"fmt"
 	"net/url"
 	"os"
 	"strings"
@@ -10,6 +13,20 @@ import (
 	"testing"
 	"time"
 )
+
+func TestMigrationLineEndingDiagnosis(t *testing.T) {
+	lf := []byte("SELECT 1;\nSELECT 2;\n")
+	crlf := []byte("SELECT 1;\r\nSELECT 2;\r\n")
+	lfHash := fmt.Sprintf("%x", sha256.Sum256(lf))
+	crlfHash := fmt.Sprintf("%x", sha256.Sum256(crlf))
+	if !migrationLineEndingVariantMatches(lf, crlfHash) || !migrationLineEndingVariantMatches(crlf, lfHash) {
+		t.Fatal("line-ending variant was not identified")
+	}
+	changed := fmt.Sprintf("%x", sha256.Sum256([]byte("SELECT 1;\nSELECT 3;\n")))
+	if migrationLineEndingVariantMatches(lf, changed) {
+		t.Fatal("changed SQL identified as a line-ending variant")
+	}
+}
 
 // TestMigrationsExistingSchema deliberately leaves its uniquely named schema
 // intact. It only runs against an explicitly selected local test database.
@@ -63,6 +80,28 @@ func TestMigrationsExistingSchema(t *testing.T) {
 	}
 	if err = applyMigrations(ctx, isolated); err != nil {
 		t.Fatal("repeated migration failed:", err)
+	}
+	firstMigration, err := migrationFiles.ReadFile("migrations/001_existing_schema.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lf := bytes.ReplaceAll(firstMigration, []byte("\r\n"), []byte("\n"))
+	crlf := bytes.ReplaceAll(lf, []byte("\n"), []byte("\r\n"))
+	variant := crlf
+	if bytes.Equal(firstMigration, crlf) {
+		variant = lf
+	}
+	variantHash := fmt.Sprintf("%x", sha256.Sum256(variant))
+	var originalHash string
+	if err = isolated.QueryRowContext(ctx, `UPDATE schema_migrations SET checksum=$1 WHERE version='001_existing_schema.sql' RETURNING checksum`, variantHash).Scan(&originalHash); err != nil {
+		t.Fatal(err)
+	}
+	if err = applyMigrations(ctx, isolated); err == nil || !strings.Contains(err.Error(), "possible line-ending difference") {
+		t.Fatalf("line-ending mismatch not rejected with diagnostic: %v", err)
+	}
+	originalHash = fmt.Sprintf("%x", sha256.Sum256(firstMigration))
+	if _, err = isolated.ExecContext(ctx, `UPDATE schema_migrations SET checksum=$1 WHERE version='001_existing_schema.sql'`, originalHash); err != nil {
+		t.Fatal(err)
 	}
 	var password string
 	if err = isolated.QueryRowContext(ctx, "SELECT password FROM users WHERE email=$1", "migration-test@example.invalid").Scan(&password); err != nil || password != "preserve-this-value" {

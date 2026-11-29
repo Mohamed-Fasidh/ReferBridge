@@ -43,6 +43,39 @@ func blockedPair(ctx context.Context, tx *sql.Tx, a, b int64) (bool, error) {
 	err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM user_blocks WHERE (blocker_id=$1 AND blocked_id=$2) OR (blocker_id=$2 AND blocked_id=$1))", a, b).Scan(&blocked)
 	return blocked, err
 }
+
+// Called after locking both accounts so session revocation and deletion
+// cannot complete between authorization and the pair mutation.
+func activePairActor(w http.ResponseWriter, r *http.Request, tx *sql.Tx, actor int64) bool {
+	var active bool
+	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	err := tx.QueryRowContext(r.Context(), `SELECT EXISTS(SELECT 1 FROM users u JOIN sessions s ON s.user_id=u.id
+ WHERE u.id=$1 AND u.email_verified_at IS NOT NULL AND u.suspended_at IS NULL AND u.deleted_at IS NULL
+ AND s.token=$2 AND s.expires>clock_timestamp())`, actor, tokenDigest(token)).Scan(&active)
+	if err != nil {
+		fail(w, 503, "Request temporarily unavailable")
+		return false
+	}
+	if !active {
+		fail(w, 401, "Sign in required")
+		return false
+	}
+	return true
+}
+
+func activePairPeer(w http.ResponseWriter, r *http.Request, tx *sql.Tx, peer int64) bool {
+	var active bool
+	err := tx.QueryRowContext(r.Context(), `SELECT EXISTS(SELECT 1 FROM users WHERE id=$1 AND email_verified_at IS NOT NULL AND suspended_at IS NULL AND deleted_at IS NULL)`, peer).Scan(&active)
+	if err != nil {
+		fail(w, 503, "Request temporarily unavailable")
+		return false
+	}
+	if !active {
+		fail(w, 404, "Record not found or not permitted")
+		return false
+	}
+	return true
+}
 func networkingRoutes(m *http.ServeMux) {
 	m.HandleFunc("GET /api/connections", protected(func(w http.ResponseWriter, r *http.Request, u int64) {
 		company := strings.TrimSpace(r.URL.Query().Get("company"))
@@ -124,6 +157,9 @@ func requestConnection(w http.ResponseWriter, r *http.Request, u int64) {
 		fail(w, 503, "Connections unavailable")
 		return
 	}
+	if !activePairActor(w, r, tx, u) {
+		return
+	}
 	blocked, err := blockedPair(r.Context(), tx, u, target)
 	if err != nil {
 		fail(w, 503, "Connections unavailable")
@@ -189,6 +225,12 @@ func decideConnection(w http.ResponseWriter, r *http.Request, u int64) {
 		fail(w, 503, "Connections unavailable")
 		return
 	}
+	if !activePairActor(w, r, tx, u) {
+		return
+	}
+	if !activePairPeer(w, r, tx, requester) {
+		return
+	}
 	blocked, err := blockedPair(r.Context(), tx, u, requester)
 	if err != nil {
 		fail(w, 503, "Connections unavailable")
@@ -237,6 +279,9 @@ func blockUser(w http.ResponseWriter, r *http.Request, u int64) {
 	}
 	if err != nil {
 		fail(w, 503, "Block settings unavailable")
+		return
+	}
+	if !activePairActor(w, r, tx, u) {
 		return
 	}
 	if _, err = tx.ExecContext(r.Context(), "INSERT INTO user_blocks(blocker_id,blocked_id) VALUES($1,$2) ON CONFLICT DO NOTHING", u, target); err == nil {
