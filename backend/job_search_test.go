@@ -30,7 +30,7 @@ func TestJobSearchFiltersAndPagination(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer base.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	schema := "rb_job_search_test_" + random()[:16]
 	if _, err = base.ExecContext(ctx, "CREATE SCHEMA "+schema); err != nil {
@@ -229,12 +229,76 @@ func TestJobSearchFiltersAndPagination(t *testing.T) {
 	if err = json.Unmarshal(w.Body.Bytes(), &saved); err != nil || saved.ID <= 0 {
 		t.Fatalf("saved search not created: %v", err)
 	}
+	for _, tc := range []struct{ method, path, payload string }{
+		{"POST", "/api/v1/saved-searches", `{"name":"Race search"}`},
+		{"PATCH", fmt.Sprintf("/api/v1/saved-searches/%d", saved.ID), `{"name":"Changed race search"}`},
+		{"DELETE", fmt.Sprintf("/api/v1/saved-searches/%d", saved.ID), ""},
+		{"PUT", fmt.Sprintf("/api/v1/saved-searches/%d/alert", saved.ID), `{"frequency":"off"}`},
+	} {
+		hold, e := db.BeginTx(ctx, nil)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if e = lockApplicationOwner(ctx, hold, owner); e != nil {
+			hold.Rollback()
+			t.Fatal(e)
+		}
+		done := make(chan int, 1)
+		go func() {
+			r := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.payload))
+			r.Header.Set("Authorization", "Bearer owner-token")
+			w := httptest.NewRecorder()
+			routes().ServeHTTP(w, r)
+			done <- w.Code
+		}()
+		waiting := false
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
+			if e = db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query='SELECT id FROM users WHERE id=$1 FOR UPDATE')`).Scan(&waiting); e != nil {
+				hold.Rollback()
+				t.Fatal(e)
+			}
+			if waiting {
+				break
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		if !waiting {
+			hold.Rollback()
+			t.Fatalf("saved search %s did not wait for lock", tc.method)
+		}
+		if _, e = hold.ExecContext(ctx, "DELETE FROM sessions WHERE token=$1", tokenDigest("owner-token")); e != nil {
+			hold.Rollback()
+			t.Fatal(e)
+		}
+		if e = hold.Commit(); e != nil {
+			t.Fatal(e)
+		}
+		if got := <-done; got != 401 {
+			t.Fatalf("revoked saved search %s returned %d", tc.method, got)
+		}
+		var count int
+		var name string
+		if e = db.QueryRowContext(ctx, "SELECT count(*) FROM saved_job_searches WHERE user_id=$1", owner).Scan(&count); e != nil || count != 1 {
+			t.Fatalf("saved search count changed: %v", e)
+		}
+		if e = db.QueryRowContext(ctx, "SELECT name FROM saved_job_searches WHERE id=$1", saved.ID).Scan(&name); e != nil || name != "Remote skills" {
+			t.Fatalf("saved search changed: %v", e)
+		}
+		if _, e = db.ExecContext(ctx, "INSERT INTO sessions(token,user_id,expires) VALUES($1,$2,now()+interval '1 hour')", tokenDigest("owner-token"), owner); e != nil {
+			t.Fatal(e)
+		}
+	}
 	savedPath := fmt.Sprintf("/api/v1/saved-searches/%d", saved.ID)
 	t.Setenv("ENABLE_JOB_ALERT_SCANNER", "true")
 	configure := func(user int64, frequency string, want int) {
 		t.Helper()
 		r := httptest.NewRequest("PUT", savedPath+"/alert", strings.NewReader(`{"frequency":"`+frequency+`"}`))
 		r.SetPathValue("id", fmt.Sprint(saved.ID))
+		if user == owner {
+			r.Header.Set("Authorization", "Bearer owner-token")
+		} else {
+			r.Header.Set("Authorization", "Bearer other-token")
+		}
 		response := httptest.NewRecorder()
 		configureJobAlert(response, r, user)
 		if response.Code != want {

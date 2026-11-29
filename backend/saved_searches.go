@@ -67,7 +67,7 @@ func savedSearchRoutes(m *http.ServeMux) {
 	m.HandleFunc("POST /api/v1/saved-searches", protected(createSavedSearch))
 	m.HandleFunc("PATCH /api/v1/saved-searches/{id}", protected(updateSavedSearch))
 	m.HandleFunc("DELETE /api/v1/saved-searches/{id}", protected(func(w http.ResponseWriter, r *http.Request, u int64) {
-		change(w, "DELETE FROM saved_job_searches WHERE id=$1 AND user_id=$2", number(r.PathValue("id")), u)
+		changeSavedSearch(w, r, u, "DELETE FROM saved_job_searches WHERE id=$1 AND user_id=$2", number(r.PathValue("id")), u)
 	}))
 	m.HandleFunc("GET /api/v1/saved-searches/{id}/run", protected(runSavedSearch))
 	m.HandleFunc("PUT /api/v1/saved-searches/{id}/alert", protected(configureJobAlert))
@@ -125,6 +125,9 @@ func createSavedSearch(w http.ResponseWriter, r *http.Request, u int64) {
 		fail(w, 503, "Saved searches unavailable")
 		return
 	}
+	if !activePairActor(w, r, tx, u) {
+		return
+	}
 	var count int
 	if err = tx.QueryRowContext(r.Context(), "SELECT count(*) FROM saved_job_searches WHERE user_id=$1", u).Scan(&count); err != nil {
 		fail(w, 503, "Saved searches unavailable")
@@ -157,7 +160,23 @@ func updateSavedSearch(w http.ResponseWriter, r *http.Request, u int64) {
 		fail(w, 503, "Saved searches unavailable")
 		return
 	}
-	result, err := db.ExecContext(r.Context(), `UPDATE saved_job_searches SET name=$1,alert_generation=CASE WHEN filters IS DISTINCT FROM $2::jsonb THEN alert_generation+1 ELSE alert_generation END,alert_retry_at=CASE WHEN filters IS DISTINCT FROM $2::jsonb THEN NULL ELSE alert_retry_at END,alert_failures=CASE WHEN filters IS DISTINCT FROM $2::jsonb THEN 0 ELSE alert_failures END,alert_next_at=CASE WHEN filters IS NOT DISTINCT FROM $2::jsonb OR alert_frequency='off' THEN alert_next_at WHEN alert_frequency='daily' THEN clock_timestamp()+interval '1 day' ELSE clock_timestamp()+interval '7 days' END,filters=$2::jsonb,updated_at=now() WHERE id=$3 AND user_id=$4`, name, string(raw), number(r.PathValue("id")), u)
+	changeSavedSearch(w, r, u, `UPDATE saved_job_searches SET name=$1,alert_generation=CASE WHEN filters IS DISTINCT FROM $2::jsonb THEN alert_generation+1 ELSE alert_generation END,alert_retry_at=CASE WHEN filters IS DISTINCT FROM $2::jsonb THEN NULL ELSE alert_retry_at END,alert_failures=CASE WHEN filters IS DISTINCT FROM $2::jsonb THEN 0 ELSE alert_failures END,alert_next_at=CASE WHEN filters IS NOT DISTINCT FROM $2::jsonb OR alert_frequency='off' THEN alert_next_at WHEN alert_frequency='daily' THEN clock_timestamp()+interval '1 day' ELSE clock_timestamp()+interval '7 days' END,filters=$2::jsonb,updated_at=now() WHERE id=$3 AND user_id=$4`, name, string(raw), number(r.PathValue("id")), u)
+}
+func changeSavedSearch(w http.ResponseWriter, r *http.Request, user int64, query string, args ...any) {
+	tx, err := db.BeginTx(r.Context(), nil)
+	if err != nil {
+		fail(w, 503, "Saved searches unavailable")
+		return
+	}
+	defer tx.Rollback()
+	if err = lockApplicationOwner(r.Context(), tx, user); err != nil {
+		fail(w, 503, "Saved searches unavailable")
+		return
+	}
+	if !activePairActor(w, r, tx, user) {
+		return
+	}
+	result, err := tx.ExecContext(r.Context(), query, args...)
 	if err != nil {
 		if e, ok := err.(*pq.Error); ok && e.Code == "23505" {
 			fail(w, 409, "A search with that name already exists")
@@ -173,6 +192,10 @@ func updateSavedSearch(w http.ResponseWriter, r *http.Request, u int64) {
 	}
 	if n == 0 {
 		fail(w, 404, "Saved search not found")
+		return
+	}
+	if err = tx.Commit(); err != nil {
+		fail(w, 503, "Saved searches unavailable")
 		return
 	}
 	reply(w, 200, map[string]bool{"ok": true})
