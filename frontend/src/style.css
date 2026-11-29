@@ -11,6 +11,14 @@ button.action-pending:not(:has(.spinner))::after{content:"";display:inline-block
 .dark { color-scheme: dark; --ink:#e6f0f2; --muted:#b5c7cf; --accent:#8dd9c8; --line:#40535e; }
 .dark body,.dark .workspace,.dark main {background:#101c25;color:#e6f0f2}
 .dark aside,.dark header,.dark .panel,.dark .job,.dark .record,.dark dialog,.dark .stats>div,.dark input,.dark textarea,.dark select {background:#192b36;color:#e6f0f2;border-color:#40535e}
+@media (min-width: 851px) {
+  .shell > aside > nav { min-height: 0; flex: 1 1 auto; overflow-y: auto; align-content: start; }
+  .shell > aside > .side-bottom { flex-shrink: 0; }
+}
+@media (min-width: 851px) and (max-height: 800px) {
+  .shell > aside > .side-bottom { display: none; }
+  .shell > aside > .nav-label { margin-top: 24px; }
+}
 .dark h1,.dark h2,.dark h3,.dark label,.dark .secondary {color:#e6f0f2}
 .dark .secondary {background:#263c47;border-color:#40535e}
 .dark .searchbar,.dark .empty,.dark .side-note {background:#192b36;border-color:#40535e}
